@@ -1,10 +1,14 @@
-// ============================================================
-// Pli Call — Version "Meet-like" avec mode basse connexion
-// ============================================================
-
 let peer = null;
 let currentCall = null;
 let dataConn = null;
+const roomMembers = new Map();
+const roomDataConnections = new Map();
+let localMemberId = null;
+let nextJoinOrder = 0;
+let isPromotingHost = false;
+let hostRetryCount = 0;
+let migrationInProgress = false;
+let intentionalHangup = false;
 let joinTimer = null;
 let openTimer = null;
 let peerOpened = false;
@@ -16,6 +20,7 @@ let isHost = false;
 let myName = 'Anonyme';
 let remoteName = 'Correspondant';
 let localStream = null;
+let placeholderVideoTrack = null; // piste de réservation pour permettre replaceTrack sans renégociation PeerJS
 let screenStream = null;
 let roomCode = null;
 let isMicOn = true;
@@ -125,6 +130,8 @@ function joinRoom() {
 // 3. ENTRÉE DANS L'APPEL
 // ============================================================
 async function enterCall() {
+  intentionalHangup = false;
+  migrationInProgress = false;
   const name = $('name').value.trim();
   if (!name) {
     $('name').focus();
@@ -132,6 +139,8 @@ async function enterCall() {
   }
   try { localStorage.setItem('pliPseudo', name); } catch (e) {}
   myName = name;
+  if (!localMemberId) { try { localMemberId = localStorage.getItem('pliMemberId'); } catch (_) {} if (!localMemberId) { localMemberId = (crypto.randomUUID ? crypto.randomUUID() : 'm-' + Math.random().toString(36).slice(2) + Date.now().toString(36)); try { localStorage.setItem('pliMemberId',localMemberId); } catch (_) {} } }
+  registerLocalMember();
   $('selfLabel').textContent = name;
   $('selfAvatar').textContent = name[0];
   $('roomLabel').textContent = 'Code : ' + roomCode;
@@ -153,13 +162,23 @@ async function enterCall() {
   // Acquérir le flux réel
   try {
     localStream = await getLocalMedia();
+    // PeerJS n'offre pas d'API publique de renégociation après call()/answer().
+    // Réserver une piste vidéo dès l'offre permet d'ajouter ensuite la vraie caméra avec replaceTrack.
+    if (!localStream.getVideoTracks().length) {
+      placeholderVideoTrack = createPlaceholderVideoTrack();
+      if (placeholderVideoTrack) localStream.addTrack(placeholderVideoTrack);
+      isCamOn = false;
+    } else {
+      placeholderVideoTrack = null;
+      isCamOn = true;
+    }
     $('local').srcObject = localStream;
     $('selfAvatar').style.display = 'none';
-    dbg('Micro/caméra OK (' + localStream.getTracks().map(t => t.kind).join('+') + ')');
+    dbg('Micro/caméra OK (' + localStream.getTracks().filter(t => t !== placeholderVideoTrack).map(t => t.kind).join('+') + (placeholderVideoTrack ? '; vidéo à activer' : '') + ')');
     keepAwake();
 
     // Détecter une caméra qui ne renvoie aucune image (déjà utilisée ailleurs, masquée…)
-    const camTrack = localStream.getVideoTracks()[0];
+    const camTrack = localStream.getVideoTracks().find(t => t !== placeholderVideoTrack);
     if (camTrack) {
       console.log('Caméra :', camTrack.label, camTrack.getSettings());
       const warn = () => {
@@ -173,7 +192,7 @@ async function enterCall() {
       };
       if (camTrack.muted) warn();
     } else {
-      // Pas de caméra (refusée ou absente) : on rejoint en audio seul
+      // Audio seul pour l'instant ; la piste réservée rendra l'activation à la demande possible.
       isCamOn = false;
       $('local').style.display = 'none';
       $('selfAvatar').style.display = 'flex';
@@ -186,8 +205,8 @@ async function enterCall() {
       $('btnCam').classList.add('off');
     }
   } catch (err) {
-    alert('Impossible d\'accéder au micro : ' + err.message +
-      '\nAutorise le micro (et la caméra) pour ce site dans le navigateur, puis réessaie.');
+    dbg('Accès aux médias impossible : ' + mediaErrorMessage(err));
+    showMediaToast(mediaErrorMessage(err));
     hangup();
     return;
   }
@@ -216,6 +235,8 @@ function showDiag() {
     'Erreurs serveurs STUN/TURN : ' + count('erreur serveur') + '\n' +
     'Dernier état ICE : ' + lastIce.replace(/^\S+\s/, '') + '\n' +
     'Navigateur : ' + navigator.userAgent + '\n\n' +
+    'Participants connus : ' + sortedMembers().map(m => m.name + (m.id === localMemberId ? ' (moi)' : '')).join(', ') + '\n' +
+    'Migration hôte : ' + (migrationInProgress ? 'en cours' : isPromotingHost ? 'reprise ID en cours' : 'stable') + '\n\n' +
     'JOURNAL\n';
 
   let p = $('diagPanel');
@@ -243,7 +264,7 @@ function showDiag() {
 //  - relayOnly = true : tout passe par le relais TURN chiffré (TLS/443), qui ressemble
 //    à du HTTPS et traverse la plupart des pare-feux (lycée, entreprise…).
 //    C'est activé automatiquement si la connexion directe échoue.
-function startPeer(relayOnly) {
+function startPeer(relayOnly, peerIdRetry = 0) {
   usingRelay = relayOnly;
   dbg('Connexion au serveur de mise en relation (' + (relayOnly ? 'relais sécurisé seul' : 'automatique') + ')');
 
@@ -284,13 +305,22 @@ function startPeer(relayOnly) {
     clearTimeout(openTimer);
     dbg('Serveur joint, mon id = ' + id);
     $('remoteLabel').textContent = isHost ? 'En attente d\'un participant…' : 'Connexion à la réunion…';
-    if (!isHost) connectToHost(hostId);
+    if (isHost) {
+      registerLocalMember();
+      const selfRecord = roomMembers.get(localMemberId);
+      if (selfRecord) { selfRecord.peerId = id; selfRecord.isHost = true; }
+      if (isPromotingHost) { migrationInProgress = false; isPromotingHost = false; hostRetryCount = 0; dbg('ID de salle repris avec succès : ' + id); }
+      broadcastRoomState();
+    } else {
+      registerLocalMember();
+      connectToHost(hostId);
+    }
   });
 
   // L'hôte reçoit l'appel et le canal de données
   peer.on('call', (call) => {
+    if (typeof canAcceptPeerCall === 'function' && !canAcceptPeerCall(call.peer)) { try { call.close(); } catch (_) {} return; }
     dbg('Appel entrant');
-    if (currentCall) { currentCall._ignoreClose = true; try { currentCall.close(); } catch (e) {} }
     call.answer(localStream);
     currentCall = call;
     attachRemote(call);
@@ -307,11 +337,22 @@ function startPeer(relayOnly) {
     console.error(err);
     dbg('Erreur PeerJS : ' + err.type);
     if (err.type === 'unavailable-id') {
-      alert('Ce code de réunion est déjà utilisé.');
-      hangup();
+      if (isHost && isPromotingHost && peerIdRetry < 8) {
+        dbg('ID de salle encore occupé, reprise dans ' + (700 + peerIdRetry * 450) + ' ms');
+        try { if (peer) peer.destroy(); } catch (_) {}
+        peer = null;
+        setTimeout(() => { if (isHost && !intentionalHangup) startPeer(relayOnly, peerIdRetry + 1); }, 700 + peerIdRetry * 450);
+      } else if (isHost && isPromotingHost) {
+        dbg('Échec de reprise de l’ID de salle après 9 tentatives');
+        $('remoteLabel').textContent = 'Reprise de la salle impossible. Réessaie de rejoindre.';
+      } else { alert('Ce code de réunion est déjà utilisé.'); hangup(); }
     } else if (err.type === 'peer-unavailable') {
-      alert('Réunion introuvable. Vérifie le code, et que l\'hôte a bien cliqué sur « Rejoindre ».');
-      hangup();
+      if (!isHost && migrationInProgress && !intentionalHangup) {
+        hostRetryCount++;
+        dbg('Nouvel hôte momentanément indisponible (' + hostRetryCount + '), nouvelle tentative');
+        clearTimeout(joinTimer);
+        joinTimer = setTimeout(() => { if (migrationInProgress && peer && !peer.destroyed) connectToHost(hostId); }, Math.min(3000, 500 + hostRetryCount * 350));
+      } else { alert("Réunion introuvable. Vérifie le code, et que l’hôte a bien cliqué sur « Rejoindre ». "); hangup(); }
     } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'socket-closed') {
       if (!peerOpened) {
         alert('Le serveur de connexion ne répond pas. Réessaie dans un instant.');
@@ -325,15 +366,55 @@ function startPeer(relayOnly) {
   });
 }
 
-// Micro + caméra, avec repli en audio seul si la caméra est refusée ou absente
+// Messages compréhensibles pour les erreurs de capture audio/vidéo.
+function mediaErrorMessage(e) {
+  const n = e && e.name;
+  if (n === 'NotAllowedError' || n === 'PermissionDeniedError') return 'Permission caméra/micro refusée. Autorise la caméra dans les réglages du navigateur et réessaie.';
+  if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'Caméra ou micro introuvable. Vérifie le branchement et le périphérique sélectionné.';
+  if (n === 'NotReadableError' || n === 'TrackStartError') return 'Caméra indisponible ou utilisée par une autre application. Ferme les autres applications qui l’utilisent puis réessaie.';
+  if (n === 'OverconstrainedError' || n === 'ConstraintNotSatisfiedError') return 'La caméra ne prend pas en charge les réglages demandés. Réessaie ou choisis une autre caméra.';
+  if (n === 'SecurityError' || n === 'TypeError') return 'Accès caméra impossible : ouvre cette page en HTTPS et vérifie les autorisations du site.';
+  return (e && e.message) ? 'Accès caméra impossible : ' + e.message : 'Accès caméra impossible. Vérifie les autorisations et le périphérique.';
+}
+
+function showMediaToast(message) {
+  let t = $('mediaToast');
+  if (!t) {
+    t = document.createElement('div'); t.id = 'mediaToast';
+    t.style.cssText = 'position:fixed;z-index:9999;left:50%;bottom:110px;transform:translateX(-50%);max-width:min(92vw,560px);padding:12px 16px;border-radius:12px;background:#321f29;color:#fff;border:1px solid #ff8a8a;box-shadow:0 8px 30px #0008;font:500 14px/1.45 system-ui;text-align:center';
+    document.body.appendChild(t);
+  }
+  t.textContent = message; t.style.display = 'block';
+  clearTimeout(showMediaToast.timer);
+  showMediaToast.timer = setTimeout(() => { t.style.display = 'none'; }, 7000);
+}
+
+// Piste noire locale: elle est incluse dans l'offre initiale uniquement pour réserver
+// le m-line vidéo. Elle est remplacée par la caméra réelle à la demande.
+function createPlaceholderVideoTrack() {
+  try {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 2;
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !canvas.captureStream) return null;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 2, 2);
+    const stream = canvas.captureStream(1);
+    const track = stream.getVideoTracks()[0];
+    if (track) track._pliPlaceholder = true;
+    return track || null;
+  } catch (e) { console.warn('Réservation de la piste vidéo impossible', e); return null; }
+}
+
+// Micro + caméra : la caméra est tentée d'abord; un échec vidéo n'empêche pas l'appel audio.
 async function getLocalMedia() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     throw new Error('connexion non sécurisée : le site doit être ouvert en HTTPS');
   }
+  if (quality === 'audio') return navigator.mediaDevices.getUserMedia(getConstraintsForQuality('audio'));
   try {
     return await navigator.mediaDevices.getUserMedia(getConstraintsForQuality(quality));
   } catch (e) {
-    if (quality === 'audio') throw e;
+    dbg('Caméra indisponible au démarrage : ' + mediaErrorMessage(e));
+    showMediaToast(mediaErrorMessage(e) + ' L’appel continue en audio ; le bouton Caméra permet de réessayer.');
     console.warn('Caméra indisponible, passage en audio seul :', e);
     return await navigator.mediaDevices.getUserMedia(getConstraintsForQuality('audio'));
   }
@@ -393,12 +474,120 @@ function connectToHost(hostId) {
 
 function setupData(conn) {
   dataConn = conn;
+  if (conn.peer) roomDataConnections.set(conn.peer, conn);
   conn.on('open', () => {
-    conn.send({ type: 'hello', value: myName });
+    if (!isHost && migrationInProgress) { migrationInProgress = false; hostRetryCount = 0; dbg('Reconnexion au nouvel hôte réussie'); }
+    if (localMemberId) registerLocalMember();
+    const own = roomMembers.get(localMemberId);
+    if (own && isHost) { own.peerId = peer?.id || ('pli-' + roomCode); own.isHost = true; }
+    conn.send({ type: 'hello', value: myName, member: localMemberId, order: own?.order, isHost });
     sendCamState();
+    if (isHost) sendRoomState(conn);
   });
-  conn.on('data', handleData);
-  conn.on('close', () => { dataConn = null; });
+  conn.on('data', data => handleRoomData(data, conn));
+  conn.on('close', () => {
+    if (dataConn === conn) dataConn = null;
+    if (conn.peer) roomDataConnections.delete(conn.peer);
+    if (isHost && conn.peer) {
+      for (const [id, member] of roomMembers) if (member.peerId === conn.peer) roomMembers.delete(id);
+      broadcastRoomState(); updateParticipantCount();
+    } else if (!isHost && conn.peer === 'pli-' + roomCode && !intentionalHangup) {
+      handleHostLost('canal de données fermé');
+    }
+  });
+}
+
+function registerLocalMember() {
+  if (!localMemberId) return;
+  if (!roomMembers.has(localMemberId)) {
+    roomMembers.set(localMemberId, { id: localMemberId, name: myName, isHost, order: isHost ? 0 : ++nextJoinOrder });
+  } else roomMembers.get(localMemberId).name = myName;
+}
+function sortedMembers(members = roomMembers) {
+  return [...members.values()].sort((a,b) => a.order - b.order || a.id.localeCompare(b.id));
+}
+function hostCandidate(members = roomMembers) { return sortedMembers(members)[0] || null; }
+function sendRoomState(target) {
+  const packet = { type: 'room-state', members: sortedMembers().map(m => ({...m})) };
+  if (target?.open) target.send(packet);
+  else for (const conn of roomDataConnections.values()) if (conn.open) conn.send(packet);
+}
+function broadcastRoomState() { if (isHost) sendRoomState(null); }
+function handleRoomData(data, conn) {
+  if (!data || typeof data !== 'object') return;
+  if (data.type === 'hello') {
+    if (data.member && data.member !== localMemberId) {
+      const known = roomMembers.get(data.member);
+      const order = known ? known.order : (isHost ? ++nextJoinOrder : (Number.isFinite(data.order) ? data.order : ++nextJoinOrder));
+      roomMembers.set(data.member, { id: data.member, peerId: conn.peer, name: String(data.value || 'Anonyme'), isHost:!!data.isHost, order });
+      nextJoinOrder = Math.max(nextJoinOrder, order);
+      handleData(data);
+      if (isHost) { broadcastRoomState(); updateParticipantCount(); }
+    }
+  } else if (data.type === 'room-state' && Array.isArray(data.members)) {
+    for (const m of data.members) if (m && m.id) {
+      roomMembers.set(m.id, { id: String(m.id), peerId:m.peerId, isHost:!!m.isHost, name: String(m.name || 'Anonyme'), order: Number(m.order) || 0 });
+    }
+    const own = roomMembers.get(localMemberId);
+    if (own) own.name = myName;
+    updateParticipantCount();
+  } else if (data.type === 'member-left') {
+    if (data.member) roomMembers.delete(data.member);
+    if (isHost) for (const [id, member] of roomMembers) if (member.peerId === conn.peer) roomMembers.delete(id);
+    if (isHost) { broadcastRoomState(); updateParticipantCount(); }
+  } else if (data.type === 'host-left') {
+    if (Array.isArray(data.members)) {
+      roomMembers.clear();
+      data.members.forEach(m => { if (m?.id) roomMembers.set(m.id, { id:String(m.id), peerId:m.peerId, name:String(m.name||'Anonyme'), isHost:!!m.isHost, order:Number(m.order)||0 }); });
+    }
+    if (data.host) roomMembers.delete(data.host);
+    handleHostLost('l’hôte a quitté', true);
+  } else handleData(data);
+}
+function updateParticipantCount() {
+  const count = Math.max(1, roomMembers.size || (currentCall || dataConn?.open ? 2 : 1));
+  if ($('participantCount')) $('participantCount').textContent = String(count);
+}
+function updateHostRoleUI(hostName = myName) {
+  if (typeof toast === 'function') toast(hostName + ' est maintenant l’hôte');
+  dbg('Rôle mis à jour : ' + (isHost ? 'hôte' : 'participant') + ' · membres=' + roomMembers.size);
+  if (typeof renderPeople === 'function') renderPeople();
+}
+function handleHostLost(reason, signaled = false) {
+  if (intentionalHangup || migrationInProgress || !roomCode || !peer || peer.destroyed) return;
+  migrationInProgress = true;
+  dbg('Migration hôte déclenchée (' + reason + ')');
+  const oldHostId = 'pli-' + roomCode;
+  // Sur perte non signalée, ne retirer que l’ancien hôte : en départ simultané, les survivants partagent le même registre.
+  const formerHost = [...roomMembers.values()].find(m => m.peerId === oldHostId || m.isHost);
+  if (formerHost) roomMembers.delete(formerHost.id);
+  roomMembers.delete(oldHostId);
+  const elected = hostCandidate();
+  if (!elected) { dbg('Aucun participant restant pour reprendre la salle'); migrationInProgress = false; return; }
+  const amElected = elected.id === localMemberId;
+  try { if (currentCall) { currentCall._ignoreClose = true; currentCall.close(); } } catch (_) {}
+  currentCall = null;
+  try { if (dataConn) dataConn.close(); } catch (_) {}
+  dataConn = null;
+  try { if (peer) peer.destroy(); } catch (_) {}
+  peer = null;
+  $('remote').srcObject = null;
+  $('remoteLabel').textContent = amElected ? 'Reprise de la salle…' : 'Reconnexion au nouvel hôte…';
+  isHost = amElected;
+  isPromotingHost = amElected;
+  hostRetryCount = 0;
+  if (amElected) updateHostRoleUI(elected.name || myName);
+  else { if (typeof toast === 'function') toast((elected.name || 'Un participant') + ' est maintenant l’hôte'); }
+  setTimeout(() => {
+    if (intentionalHangup || !migrationInProgress) return;
+    startPeer(false);
+  }, amElected ? 700 : 350);
+}
+function restartAsGuest() {
+  if (intentionalHangup || !migrationInProgress || isHost) return;
+  try { if (peer) peer.destroy(); } catch (_) {}
+  peer = null;
+  startPeer(false);
 }
 
 function attachRemote(call) {
@@ -464,6 +653,7 @@ function attachRemote(call) {
   });
   call.on('close', () => {
     if (call._ignoreClose) return;
+    if (!isHost && !intentionalHangup) { handleHostLost('appel hôte fermé'); return; }
     dbg('Appel terminé');
     clearInterval(frameTimer);
     remoteFrameOk = false;
@@ -488,16 +678,71 @@ function toggleMic() {
   $('btnMic').classList.toggle('off', !isMicOn);
 }
 
-function toggleCam() {
+async function toggleCam() {
   if (!localStream) return;
-  const t = localStream.getVideoTracks()[0];
-  if (!t) return;
-  isCamOn = !isCamOn;
-  t.enabled = isCamOn;
-  $('btnCam').classList.toggle('off', !isCamOn);
-  $('local').style.display = isCamOn ? 'block' : 'none';
-  $('selfAvatar').style.display = isCamOn ? 'none' : 'flex';
-  sendCamState();
+  const track = localStream.getVideoTracks().find(t => t !== placeholderVideoTrack);
+  if (track) {
+    isCamOn = !isCamOn;
+    track.enabled = isCamOn;
+    $('btnCam').classList.toggle('off', !isCamOn);
+    $('local').style.display = isCamOn ? 'block' : 'none';
+    $('selfAvatar').style.display = isCamOn ? 'none' : 'flex';
+    if (isCamOn && typeof qc !== 'undefined') {
+      if (qc.level === 0) qc.level = 1;
+      qc.applied = '';
+      const pc = currentCall && currentCall.peerConnection;
+      if (pc && typeof qcApply === 'function') qcApply(pc).catch(() => {});
+      if (typeof sendVq === 'function') sendVq();
+    }
+    sendCamState();
+    return;
+  }
+
+  // Aucun périphérique vidéo actif (audio seul ou placeholder): demander la caméra maintenant.
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const msg = 'Accès caméra indisponible : cette page doit être ouverte en HTTPS.';
+    dbg(msg); showMediaToast(msg); return;
+  }
+  let cameraStream;
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } }
+    });
+    const newTrack = cameraStream.getVideoTracks()[0];
+    if (!newTrack) throw new Error('Le navigateur n’a fourni aucune piste vidéo.');
+    const pc = currentCall && currentCall.peerConnection;
+    const sender = pc && pc.getSenders().find(s => s.track && s.track.kind === 'video');
+    if (currentCall && !sender) {
+      newTrack.stop();
+      throw new Error('La connexion ne possède pas de piste vidéo négociée. Quitte puis rejoins l’appel et réessaie.');
+    }
+    if (sender) await sender.replaceTrack(newTrack);
+    if (placeholderVideoTrack) {
+      localStream.removeTrack(placeholderVideoTrack);
+      placeholderVideoTrack.stop(); placeholderVideoTrack = null;
+    }
+    localStream.addTrack(newTrack);
+    $('local').srcObject = localStream;
+    $('local').style.display = 'block';
+    $('selfAvatar').style.display = 'none';
+    newTrack.enabled = true;
+    isCamOn = true;
+    $('btnCam').classList.remove('off');
+    if (typeof qc !== 'undefined') {
+      if (qc.level === 0) { qc.level = 1; qc.good = qc.bad = 0; }
+      qc.applied = '';
+      if (typeof qcApply === 'function') await qcApply(pc);
+      if (typeof sendVq === 'function') sendVq();
+    }
+    dbg('Caméra activée à la demande : ' + (newTrack.label || 'périphérique vidéo'));
+    sendCamState();
+    $('local').play().catch(() => {});
+  } catch (e) {
+    if (cameraStream) cameraStream.getTracks().forEach(t => t.stop());
+    const msg = mediaErrorMessage(e);
+    dbg('Activation caméra impossible : ' + msg);
+    showMediaToast(msg);
+  }
 }
 
 // Prévient l'autre personne que la caméra est allumée/coupée
@@ -716,6 +961,63 @@ async function stopScreenShare() {
   $('local').srcObject = localStream;
 }
 
+// ---- Sons d'interface (synthèse Web Audio, sans ressource externe) ----
+let uiAudioContext = null;
+let uiSoundsEnabled = true;
+let uiSoundVolume = 0.35;
+try {
+  uiSoundsEnabled = localStorage.getItem('pliUiSounds') !== 'false';
+  const savedVolume = Number(localStorage.getItem('pliUiSoundVolume'));
+  if (Number.isFinite(savedVolume) && savedVolume >= 0 && savedVolume <= 1) uiSoundVolume = savedVolume;
+} catch (e) {}
+
+function unlockUiAudio() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    if (!uiAudioContext) uiAudioContext = new AudioCtx();
+    if (uiAudioContext.state === 'suspended') uiAudioContext.resume().catch(() => {});
+  } catch (e) {}
+}
+['pointerdown', 'keydown', 'touchstart'].forEach(type =>
+  document.addEventListener(type, unlockUiAudio, { passive: true }));
+
+function setUiSoundsEnabled(enabled) {
+  uiSoundsEnabled = !!enabled;
+  try { localStorage.setItem('pliUiSounds', String(uiSoundsEnabled)); } catch (e) {}
+}
+function setUiSoundVolume(value) {
+  uiSoundVolume = Math.max(0, Math.min(1, Number(value) / 100 || 0));
+  try { localStorage.setItem('pliUiSoundVolume', String(uiSoundVolume)); } catch (e) {}
+}
+function playUiSound(kind, detail) {
+  if (!uiSoundsEnabled || uiSoundVolume <= 0) return;
+  unlockUiAudio();
+  const ctx = uiAudioContext;
+  if (!ctx) return;
+  const notes = kind === 'hand-up' ? [523, 784] : kind === 'hand-down' ? [392, 294] : (() => {
+    const tones = {
+      '👍':[660,880], '👎':[330,260], '😂':[740,988], '❤️':[523,659], '🎉':[784,1047],
+      '😮':[587,784], '😢':[440,349], '👏':[698,880], '🔥':[880,1175], '🙏':[494,622]
+    };
+    return tones[detail] || [659,784];
+  })();
+  const now = ctx.currentTime;
+  notes.forEach((freq, i) => {
+    try {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = kind === 'hand-down' ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.075);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.075);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, uiSoundVolume * 0.13), now + i * 0.075 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.075 + (kind === 'hand-down' ? 0.19 : 0.13));
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(now + i * 0.075); osc.stop(now + i * 0.075 + 0.21);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+    } catch (e) {}
+  });
+}
+
 // ---- Emojis ----
 function toggleEmoji() {
   $('emojiPanel').classList.toggle('show');
@@ -736,20 +1038,24 @@ function sendEmoji(emoji) {
   if (dataConn && dataConn.open) {
     dataConn.send({ type: 'emoji', value: emoji });
   }
+  playUiSound('reaction', emoji);
   showFloatingEmoji(emoji);
-  $('emojiPanel').classList.remove('show');
 }
 
+let floatingEmojiCount = 0;
 function showFloatingEmoji(emoji) {
   const el = document.createElement('div');
+  const offset = ((floatingEmojiCount++ % 7) - 3) * 42;
   el.textContent = emoji;
   el.style.cssText = `
-    position:fixed;bottom:120px;left:50%;transform:translateX(-50%);
+    position:fixed;bottom:120px;left:calc(50% + ${offset}px);transform:translateX(-50%);
     font-size:64px;pointer-events:none;z-index:999;
     animation:floatUp 2s ease-out forwards;
   `;
   document.body.appendChild(el);
-  setTimeout(() => el.remove(), 2000);
+  const cleanup = () => { if (el.isConnected) el.remove(); };
+  el.addEventListener('animationend', cleanup, { once: true });
+  setTimeout(cleanup, 2200);
 }
 
 // Injection animation
@@ -863,7 +1169,14 @@ async function switchDevice(kind) {
       : localStream.getVideoTracks());
     old.forEach(t => { t.stop(); localStream.removeTrack(t); });
     localStream.addTrack(newTrack);
-    if (kind === 'videoinput') $('local').srcObject = localStream;
+    if (kind === 'videoinput') {
+      if (placeholderVideoTrack && newTrack !== placeholderVideoTrack) {
+        placeholderVideoTrack.stop(); placeholderVideoTrack = null;
+      }
+      isCamOn = true; $('btnCam').classList.remove('off');
+      $('local').srcObject = localStream; $('local').style.display = 'block'; $('selfAvatar').style.display = 'none';
+      sendCamState();
+    }
   } catch (e) {
     console.error(e);
     alert('Impossible de changer de périphérique.');
@@ -925,16 +1238,28 @@ document.addEventListener('visibilitychange', () => {
 
 // ---- Quitter ----
 function hangup() {
+  intentionalHangup = true;
+  migrationInProgress = false;
   clearTimeout(joinTimer);
   clearTimeout(openTimer);
   clearTimeout(discTimer);
   usingRelay = false;
   redials = 0;
+  if (isHost) {
+    const bye = { type:'host-left', host:localMemberId, members:sortedMembers().map(m=>({...m})), bans: typeof bannedMembers !== 'undefined' ? [...bannedMembers.entries()] : [], pending: typeof serializePendingApprovals === 'function' ? serializePendingApprovals() : [] };
+    for (const conn of roomDataConnections.values()) try { if (conn.open) conn.send(bye); } catch (_) {}
+  } else if (dataConn?.open) { try { dataConn.send({ type:'member-left', member:localMemberId }); } catch (_) {} }
   if (currentCall) currentCall.close();
   if (dataConn) dataConn.close();
   if (peer) peer.destroy();
   dataConn = null;
   isHost = false;
+  isPromotingHost = false;
+  hostRetryCount = 0;
+  localMemberId = null;
+  roomMembers.clear();
+  roomDataConnections.clear();
+  nextJoinOrder = 0;
   remoteName = 'Correspondant';
   remoteCamOn = true;
   clearInterval(frameTimer);
@@ -944,6 +1269,7 @@ function hangup() {
   $('remoteAvatar').textContent = '?';
   $('remoteAvatar').style.display = 'flex';
   if (localStream) localStream.getTracks().forEach(t => t.stop());
+  placeholderVideoTrack = null;
   if (screenStream) screenStream.getTracks().forEach(t => t.stop());
 
   currentCall = null;
@@ -971,6 +1297,9 @@ function hangup() {
 // DÉMARRAGE
 // ============================================================
 window.addEventListener('DOMContentLoaded', () => {
+  const soundToggle = $('soundEnabled'), soundSlider = $('soundVolume');
+  if (soundToggle) soundToggle.checked = uiSoundsEnabled;
+  if (soundSlider) soundSlider.value = String(Math.round(uiSoundVolume * 100));
   // Pré-remplir le pseudo mémorisé
   try {
     const saved = localStorage.getItem('pliPseudo');
@@ -995,3 +1324,4 @@ window.addEventListener('DOMContentLoaded', () => {
   // L'aperçu caméra à l'accueil n'est plus lancé : il allumait la caméra
   // (et demandait l'autorisation) avant même de rejoindre un appel.
 });
+FIN DE script.js
