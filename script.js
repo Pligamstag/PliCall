@@ -1,3 +1,7 @@
+// ============================================================
+// Pli Call — Version "Meet-like" avec mode basse connexion
+// ============================================================
+
 let peer = null;
 let currentCall = null;
 let dataConn = null;
@@ -1324,4 +1328,3 @@ window.addEventListener('DOMContentLoaded', () => {
   // L'aperçu caméra à l'accueil n'est plus lancé : il allumait la caméra
   // (et demandait l'autorisation) avant même de rejoindre un appel.
 });
-FIN DE script.js
