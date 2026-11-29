@@ -7,6 +7,7 @@
 <title>Pli Call — Visioconférence légère</title>
 <link rel="stylesheet" href="style.css?v=8">
 <link rel="stylesheet" href="layout.css?v=1">
+<link rel="stylesheet" href="simple.css?v=2">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -19,6 +20,7 @@
   <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-3.5 3-5.5 6.5-5.5s6 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .6 3.3 2.3 3.5 5.2"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.2"/></symbol>
   <symbol id="i-leave" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -71,7 +73,7 @@
 
       <div id="status" class="muted"></div>
       <a href="#" class="muted center" onclick="showDiag(); return false;">Diagnostic de connexion</a>
-      <div class="quality-hint"><b>Mode basse connexion activé</b><br><span class="muted">Audio prioritaire, vidéo allégée automatiquement.</span></div>
+      <div class="quality-hint"><b>Qualité automatique</b><br><span class="muted">La vidéo s'adapte à ta connexion, le son reste prioritaire.</span></div>
     </div>
   </main>
 </div>
@@ -106,26 +108,31 @@
     </div>
   </main>
 
+  <!-- Barre : seulement l'essentiel -->
   <div id="bar">
     <button id="btnMic" class="ctrl" title="Micro (M)" onclick="toggleMic()"><span class="ico"><svg><use href="#i-mic"/></svg></span><span class="lbl">Micro</span></button>
     <button id="btnCam" class="ctrl" title="Caméra (V)" onclick="toggleCam()"><span class="ico"><svg><use href="#i-cam"/></svg></span><span class="lbl">Caméra</span></button>
     <button id="btnScreen" class="ctrl" title="Partager l'écran" onclick="toggleScreen()"><span class="ico"><svg><use href="#i-screen"/></svg></span><span class="lbl">Écran</span></button>
-    <button class="ctrl" title="Réaction" onclick="toggleEmoji()"><span class="ico"><svg><use href="#i-smile"/></svg></span><span class="lbl">Réaction</span></button>
-    <button id="btnHand" class="ctrl" title="Lever la main" onclick="toggleHand()"><span class="ico"><svg><use href="#i-hand"/></svg></span><span class="lbl">Main</span></button>
-    <button class="ctrl" title="Participants" onclick="togglePeople()"><span class="ico"><svg><use href="#i-users"/></svg></span><span class="lbl">Participants</span></button>
     <button class="ctrl" title="Chat" onclick="toggleChat()"><span class="ico"><svg><use href="#i-chat"/></svg></span><span class="lbl">Chat</span></button>
-    <button id="btnFull" class="ctrl" title="Plein écran" onclick="toggleFull()"><span class="ico"><svg><use href="#i-full"/></svg></span><span class="lbl">Plein écran</span></button>
-    <button class="ctrl" title="Options" onclick="toggleMenu()"><span class="ico"><svg><use href="#i-gear"/></svg></span><span class="lbl">Options</span></button>
+    <button class="ctrl" title="Plus" onclick="toggleMenu()"><span class="ico"><svg><use href="#i-more"/></svg></span><span class="lbl">Plus</span></button>
     <button class="ctrl danger" title="Quitter" onclick="hangup()"><span class="ico"><svg><use href="#i-leave"/></svg></span><span class="lbl">Quitter</span></button>
 
     <div id="emojiPanel"></div>
+
+    <!-- Menu « Plus » : tout le reste -->
     <div id="menu">
-      <button onclick="copyInviteLink()">Copier le lien d'invitation</button>
-      <button id="btnFlip" class="hidden" onclick="flipCamera()">Caméra avant / arrière</button>
-      <button id="btnPickMic" onclick="switchDevice('audioinput')">Changer le micro</button>
-      <button id="btnPickCam" onclick="switchDevice('videoinput')">Changer la caméra</button>
-      <button onclick="showDiag()">Diagnostic</button>
-      <button onclick="toggleDataSaver()"><span id="dsLabel">Mode basse connexion : ON</span></button>
+      <button onclick="toggleEmoji()"><svg class="ic"><use href="#i-smile"/></svg> Réactions</button>
+      <button id="btnHand" onclick="toggleHand(); toggleMenu()"><svg class="ic"><use href="#i-hand"/></svg> Lever la main</button>
+      <button onclick="togglePeople(); toggleMenu()"><svg class="ic"><use href="#i-users"/></svg> Participants</button>
+      <button id="btnFull" onclick="toggleFull(); toggleMenu()"><svg class="ic"><use href="#i-full"/></svg> Plein écran</button>
+      <hr>
+      <button onclick="copyInviteLink()"><svg class="ic"><use href="#i-link"/></svg> Copier le lien d'invitation</button>
+      <button id="btnFlip" class="hidden" onclick="flipCamera()"><svg class="ic"><use href="#i-cam"/></svg> Caméra avant / arrière</button>
+      <button id="btnPickMic" onclick="switchDevice('audioinput')"><svg class="ic"><use href="#i-mic"/></svg> Changer le micro</button>
+      <button id="btnPickCam" onclick="switchDevice('videoinput')"><svg class="ic"><use href="#i-cam"/></svg> Changer la caméra</button>
+      <hr>
+      <button onclick="toggleDataSaver()"><svg class="ic"><use href="#i-gear"/></svg> <span id="dsLabel">Économie de données : OFF</span></button>
+      <button onclick="showDiag()"><svg class="ic"><use href="#i-gear"/></svg> Diagnostic</button>
     </div>
   </div>
 
@@ -149,5 +156,7 @@
 <script>if (typeof Peer === 'undefined') document.write('<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"><\/script>');</script>
 <script src="script.js?v=10"></script>
 <script src="extras.js?v=2"></script>
+<script src="adapt.js?v=1"></script>
+<script src="simple.js?v=2"></script>
 </body>
 </html>
