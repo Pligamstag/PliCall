@@ -7,7 +7,7 @@
 <title>Pli Call — Visioconférence légère</title>
 <link rel="stylesheet" href="style.css?v=10">
 <link rel="stylesheet" href="layout.css?v=2">
-<link rel="stylesheet" href="call-ui.css?v=1">
+<link rel="stylesheet" href="call-ui.css?v=4">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -82,10 +82,10 @@
   <header id="topbar">
     <div class="topbar-left">
       <svg class="logo"><use href="#i-logo"/></svg>
-      <div><div class="title">Pli Call</div><div class="muted" id="roomLabel">—</div></div>
+      <div class="session-heading"><div class="title">Pli Call</div><div class="muted" id="roomLabel">—</div><div id="roomInvite" class="room-invite"><code id="roomCodeDisplay">—</code><button type="button" class="invite-copy" onclick="copyRoomInvite()" aria-label="Copier le lien d’invitation" title="Copier le lien">Copier le lien</button></div></div>
     </div>
     <div class="topbar-right">
-      <div class="net-wrap"><button id="netBadge" class="net-badge" onclick="toggleQualityPanel()" title="Statistiques réseau"><span class="dot"></span> Connexion</button><div id="qualityPanel" class="pop-panel"><b>Qualité vidéo</b><label><input type="checkbox" id="autoQuality" checked> Automatique</label><select id="manualQuality" disabled><option value="120">120p</option><option value="240">240p</option><option value="360" selected>360p</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option></select><label><input type="checkbox" id="maxSaver"> Économie maximale</label><div id="qualityStats">Ping — · perte —</div></div></div>
+      <div class="net-wrap"><button id="netBadge" class="net-badge" onclick="toggleQualityPanel()" title="Statistiques réseau"><span class="dot"></span> Connexion</button><div id="qualityPanel" class="pop-panel"><b>Qualité vidéo</b><label><input type="checkbox" id="autoQuality" checked> Automatique</label><select id="manualQuality" disabled><option value="120">120p</option><option value="240">240p</option><option value="360" selected>360p</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option></select><div id="qualityStats">Ping — · perte —</div></div></div>
       <div id="clock" class="muted"></div>
     <div class="top-actions"><button class="top-action" onclick="togglePeople()">Participants <span id="participantCount">1</span></button><button class="top-action" onclick="openSettings()">⚙</button><button class="top-action" onclick="toggleMenu()">⋯</button></div>
     </div>
@@ -113,7 +113,7 @@
   <div id="bar">
     <div class="control-group"><button id="btnMic" class="ctrl" title="Micro (M)" onclick="toggleMic()"><span class="ico"><svg><use href="#i-mic"/></svg></span><span class="lbl">Micro</span></button><button class="chevron" aria-label="Choisir le micro" onclick="openDeviceMenu(event,'audioinput')">⌄</button></div>
     <div class="control-group"><button id="btnCam" class="ctrl" title="Caméra (V)" onclick="toggleCam()"><span class="ico"><svg><use href="#i-cam"/></svg></span><span class="lbl">Caméra</span></button><button class="chevron" aria-label="Choisir la caméra" onclick="openDeviceMenu(event,'videoinput')">⌄</button></div>
-    <button id="btnScreen" class="ctrl" title="Partager l'écran" onclick="toggleScreen()"><span class="ico"><svg><use href="#i-screen"/></svg></span><span class="lbl">Écran</span></button>
+    <button id="btnScreen" class="ctrl" title="Partager l'écran" onclick="toggleScreen(event)"><span class="ico"><svg><use href="#i-screen"/></svg></span><span class="lbl">Écran</span></button>
     <button id="btnReaction" class="ctrl" title="Réaction (R)" onclick="toggleEmoji()"><span class="ico"><svg><use href="#i-smile"/></svg></span><span class="lbl">Réaction</span></button>
     <button id="btnHand" class="ctrl" title="Lever la main" onclick="toggleHand()"><span class="ico"><svg><use href="#i-hand"/></svg></span><span class="lbl">Main</span></button>
     
@@ -123,16 +123,15 @@
     <button class="ctrl danger" title="Quitter" onclick="hangup()"><span class="ico"><svg><use href="#i-leave"/></svg></span><span class="lbl">Quitter</span></button>
 
     <div id="emojiPanel"></div>
-    <div id="menu">
-      <button onclick="copyInviteLink()">Copier le lien d'invitation</button><button onclick="toggleFull()">Plein écran</button><button onclick="openSettings()">Paramètres</button><button onclick="openStats()">Statistiques / performance</button><button onclick="openShortcuts()">Raccourcis clavier</button><button onclick="shareAudioOnly()">Partager uniquement l’audio</button><button onclick="setBackground()">Arrière-plan : aucun / flou</button>
-      <button id="btnFlip" class="hidden" onclick="flipCamera()">Caméra avant / arrière</button>
-      <button id="btnPickMic" onclick="switchDevice('audioinput')">Changer le micro</button>
-      <button id="btnPickCam" onclick="switchDevice('videoinput')">Changer la caméra</button>
-      <button onclick="showDiag()">Diagnostic</button>
-      <button onclick="toggleDataSaver()"><span id="dsLabel">Mode basse connexion : ON</span></button>
-      <label class="sound-setting"><input id="soundEnabled" type="checkbox" checked onchange="setUiSoundsEnabled(this.checked)"><span>Sons des réactions et de la main levée</span></label>
-      <label class="sound-setting sound-volume"><span>Volume des sons</span><input id="soundVolume" type="range" min="0" max="100" value="35" oninput="setUiSoundVolume(this.value)"></label>
+    <div id="menu" role="menu" aria-label="Options">
+      <button onclick="toggleFull()">Plein écran</button><button onclick="openShortcuts()">Raccourcis clavier</button><button onclick="shareAudioOnly()">Partager uniquement l’audio</button><button onclick="setBackground()">Arrière-plan : aucun / flou</button>
     </div>
+    <div id="screenMenu" class="screen-menu hidden" role="menu" aria-label="Options de partage">
+      <button type="button" onclick="startScreenShare(true)">Écran avec son</button>
+      <button type="button" onclick="startScreenShare(false)">Écran sans son</button>
+      <button type="button" onclick="shareAudioOnly();closeScreenMenu()">Partager uniquement l’audio de l’onglet</button>
+      <button type="button" onclick="if(isScreenSharing)stopScreenShare();if(!isCamOn)toggleCam();closeScreenMenu()">Utiliser la caméra</button>
+    </div>    </div>
   </div>
 
   <aside id="peoplePanel" class="side">
@@ -146,6 +145,8 @@
     <div id="chatLog"></div>
     <form id="chatForm" onsubmit="sendChat(event)">
       <input id="chatInput" placeholder="Écrire un message…" autocomplete="off">
+      <input id="chatFiles" type="file" multiple hidden><input id="chatFolders" type="file" multiple webkitdirectory directory hidden>
+      <button type="button" id="attachFiles" class="attach-btn" onclick="$('chatFiles').click()" aria-label="Joindre des fichiers" title="Joindre des fichiers">📎</button><button type="button" id="attachFolder" class="attach-btn" onclick="$('chatFolders').click()" aria-label="Envoyer un dossier" title="Envoyer un dossier compressé">▣</button>
       <button class="btn primary">Envoyer</button>
     </form>
   </aside>
@@ -153,15 +154,15 @@
 <div id="deviceMenu" class="device-menu hidden"></div>
 <div id="toastRegion" class="toast-region" aria-live="polite"></div>
 <div id="languageBanner" class="language-banner hidden"></div>
-<div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card settings-card"><header><h2>Paramètres</h2><button onclick="closeModal('settingsModal')">✕</button></header><nav class="settings-tabs"><button data-tab="general" class="selected" onclick="settingsTab('general')">Général</button><button data-tab="audio" onclick="settingsTab('audio')">Audio</button><button data-tab="video" onclick="settingsTab('video')">Vidéo</button><button data-tab="notifications" onclick="settingsTab('notifications')">Notifications</button><button data-tab="moderator" id="moderatorTab" class="hidden" onclick="settingsTab('moderator')">Modérateur</button></nav><section class="settings-content" id="settingsContent"></section></div></div>
+<div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card settings-card"><header><h2>Paramètres</h2><button onclick="closeModal('settingsModal')">✕</button></header><nav class="settings-tabs"><button data-tab="general" class="selected" onclick="settingsTab('general')">Général</button><button data-tab="audio" onclick="settingsTab('audio')">Audio</button><button data-tab="video" onclick="settingsTab('video')">Vidéo</button><button data-tab="notifications" onclick="settingsTab('notifications')">Notifications</button></nav><section class="settings-content" id="settingsContent"></section></div></div>
 <div id="shortcutsModal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><header><h2>Raccourcis clavier</h2><button onclick="closeModal('shortcutsModal')">✕</button></header><div id="shortcutList"></div></div></div>
 <div id="statsModal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><header><h2>Statistiques / performance</h2><button onclick="closeModal('statsModal')">✕</button></header><pre id="statsContent"></pre></div></div>
 
 <script src="peerjs.min.js?v=7"></script>
-<script src="script.js?v=13"></script>
-<script src="extras.js?v=3"></script>
-  <script src="quality.js?v=4"></script>
-<script src="call-ui.js?v=1"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8607d2a720d14b038279025b2b5a82e5","spa":2}' crossorigin="anonymous"></script>
+<script src="zip-core.js?v=2"></script>
+<script src="script.js?v=16"></script>
+<script src="extras.js?v=4"></script>
+  <script src="quality.js?v=6"></script>
+<script src="call-ui.js?v=5"></script>
 </body>
 </html>
