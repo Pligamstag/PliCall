@@ -369,3 +369,182 @@ stopScreenShare=async function(){
  active.getTracks().forEach(t=>{t.onended=null;t.stop()});screenStream=null;isScreenSharing=false;
  if($('local'))$('local').srcObject=localStream;
 };
+
+
+/* Correctif de l’idempotence des décisions d’accès, y compris après reconnexion. */
+const approvalDecisions = new Map(); // member -> {approved, name, order, message}
+function serializeApprovalDecisions(){
+ return [...approvalDecisions.entries()].map(([member,d])=>({member,approved:!!d.approved,name:String(d.name||''),order:Number(d.order)||0,message:String(d.message||'')}));
+}
+const _handleApprovalDecisionHandoff=handleRoomData;
+handleRoomData=function(d,conn){
+ if(d?.type==='host-left'&&Array.isArray(d.decisions)){
+  for(const item of d.decisions){
+   if(!item?.member)continue;
+   approvalDecisions.set(String(item.member),{approved:!!item.approved,name:String(item.name||'Anonyme'),order:Number(item.order)||0,message:String(item.message||tr('approvalRefused'))});
+  }
+ }
+ return _handleApprovalDecisionHandoff(d,conn);
+};
+addPendingApproval=function(d,conn){
+ const member=String(d?.member||'');
+ if(!member||member===localMemberId)return;
+ if(bannedMembers.has(member)||bannedName(d.name)){
+  try{conn.send({type:'join-refused',message:tr('banDenied')})}catch(_){}
+  return;
+ }
+ const decided=approvalDecisions.get(member);
+ if(decided){
+  if(decided.approved){
+   const known=roomMembers.get(member);
+   const rec={id:member,peerId:conn.peer,name:decided.name||known?.name||String(d.name||'Anonyme').slice(0,80),isHost:false,order:decided.order||known?.order||++nextJoinOrder};
+   roomMembers.set(member,rec);nextJoinOrder=Math.max(nextJoinOrder,rec.order);
+   try{conn.send({type:'join-approved',member,host:peer?.id||'pli-'+roomCode,order:rec.order})}catch(_){}
+   broadcastRoomState();updateParticipantCount();
+  }else{
+   try{conn.send({type:'join-refused',message:decided.message||tr('approvalRefused')})}catch(_){}
+   setTimeout(()=>{try{conn.close()}catch(_){}},250);
+  }
+  return;
+ }
+ // Un membre déjà présent ne doit jamais redevenir une demande en attente.
+ const known=roomMembers.get(member);
+ if(known){
+  const rec={...known,peerId:conn.peer};roomMembers.set(member,rec);
+  approvalDecisions.set(member,{approved:true,name:rec.name||String(d.name||'Anonyme'),order:Number(rec.order)||0,message:''});
+  try{conn.send({type:'join-approved',member,host:peer?.id||'pli-'+roomCode,order:rec.order})}catch(_){}
+  broadcastRoomState();updateParticipantCount();return;
+ }
+ const prior=pendingApprovals.get(member);
+ pendingApprovals.set(member,{member,name:String(d.name||'Anonyme').slice(0,80),peerId:conn.peer,conn});
+ if(!prior)approvalTone();
+ if(!requireApproval){approveJoin(member);return}
+ renderApprovalQueue();
+};
+approveJoin=function(member){
+ if(!isHost)return;
+ const key=String(member),item=pendingApprovals.get(key);if(!item)return;
+ pendingApprovals.delete(key);
+ const rec={id:item.member,peerId:item.peerId,name:item.name,isHost:false,order:++nextJoinOrder};
+ approvalDecisions.set(rec.id,{approved:true,name:rec.name,order:rec.order,message:''});
+ roomMembers.set(rec.id,rec);
+ try{item.conn.send({type:'join-approved',member:rec.id,host:peer?.id||'pli-'+roomCode,order:rec.order})}catch(_){}
+ renderApprovalQueue();broadcastRoomState();updateParticipantCount();
+};
+rejectJoin=function(member){
+ if(!isHost)return;
+ const key=String(member),item=pendingApprovals.get(key);if(!item)return;
+ pendingApprovals.delete(key);
+ const message=tr('approvalRefused');
+ approvalDecisions.set(key,{approved:false,name:item.name,order:0,message});
+ try{item.conn.send({type:'join-refused',message})}catch(_){}
+ renderApprovalQueue();setTimeout(()=>{try{item.conn.close()}catch(_){}},250);
+};
+const _hangupWithDecisionReset=hangup;
+hangup=function(){try{return _hangupWithDecisionReset.apply(this,arguments)}finally{approvalDecisions.clear();}};
+
+/* Aperçu local du même flux d’écran envoyé aux pairs: tuile de contrôle dédiée. */
+const SELF_SCREEN_LABELS={fr:'Partage d’écran · aperçu local',en:'Screen share · local preview',es:'Pantalla compartida · vista local',de:'Bildschirmfreigabe · lokale Vorschau',it:'Schermo condiviso · anteprima locale',pt:'Ecrã partilhado · pré-visualização local',nl:'Gedeeld scherm · lokale preview',ar:'مشاركة الشاشة · معاينة محلية'};
+let selfScreenTile=null;
+function showSelfScreenPreview(stream){
+ if(!stream)return;
+ if(!selfScreenTile){
+  const tile=document.createElement('div');tile.id='selfScreenTile';tile.className='tile self-screen-tile';
+  const video=document.createElement('video');video.autoplay=true;video.muted=true;video.playsInline=true;
+  const label=document.createElement('div');label.className='label';label.textContent=SELF_SCREEN_LABELS[appLang]||SELF_SCREEN_LABELS.fr;
+  tile.append(video,label);$('stage').insertBefore(tile,$('selfTile'));selfScreenTile=tile;
+ }
+ const video=selfScreenTile.querySelector('video');video.srcObject=stream;video.play().catch(()=>{});
+ selfScreenTile.querySelector('.label').textContent=SELF_SCREEN_LABELS[appLang]||SELF_SCREEN_LABELS.fr;
+}
+function hideSelfScreenPreview(){
+ if(!selfScreenTile)return;
+ const video=selfScreenTile.querySelector('video');if(video){video.pause();video.srcObject=null;}
+ selfScreenTile.remove();selfScreenTile=null;
+}
+const _startScreenShareWithSelfPreview=startScreenShare;
+startScreenShare=async function(){
+ const result=await _startScreenShareWithSelfPreview.apply(this,arguments);
+ if(isScreenSharing&&screenStream){showSelfScreenPreview(screenStream);const localVideo=$('local');if(localVideo&&localStream)localVideo.srcObject=localStream}
+ return result;
+};
+const _stopScreenShareWithSelfPreview=stopScreenShare;
+stopScreenShare=async function(){
+ const result=await _stopScreenShareWithSelfPreview.apply(this,arguments);
+ hideSelfScreenPreview();
+ return result;
+};
+
+/* Détection de luminosité faible et correction uniquement sur la vidéo sortante. */
+let adaptiveVideoInput=null,adaptiveVideoTrack=null,adaptiveVideoStream=null,adaptiveVideoCanvas=null,adaptiveVideoContext=null,adaptiveVideoElement=null,adaptiveVideoFrame=0,adaptiveVideoLastDraw=0,adaptiveVideoLastSample=0,adaptiveVideoBrightness=1,adaptiveVideoContrast=1;
+async function stopAdaptiveVideo(){
+ if(adaptiveVideoFrame)cancelAnimationFrame(adaptiveVideoFrame);adaptiveVideoFrame=0;
+ if(adaptiveVideoElement){adaptiveVideoElement.pause();adaptiveVideoElement.srcObject=null;}
+ if(adaptiveVideoStream)adaptiveVideoStream.getTracks().forEach(t=>t.stop());
+ if(adaptiveVideoTrack&&localStream?.getTracks().includes(adaptiveVideoTrack))localStream.removeTrack(adaptiveVideoTrack);
+ if(adaptiveVideoInput&&adaptiveVideoInput.readyState!=='ended'&&localStream&&!localStream.getTracks().includes(adaptiveVideoInput))localStream.addTrack(adaptiveVideoInput);
+ adaptiveVideoTrack=null;adaptiveVideoStream=null;adaptiveVideoCanvas=null;adaptiveVideoContext=null;adaptiveVideoElement=null;adaptiveVideoInput=null;
+}
+async function startAdaptiveVideo(){
+ if(adaptiveVideoTrack||!localStream||!HTMLCanvasElement.prototype.captureStream)return;
+ const input=localStream.getVideoTracks().find(t=>t!==placeholderVideoTrack&&!t._pliPlaceholder);
+ if(!input||input.readyState==='ended')return;
+ const settings=input.getSettings?.()||{};
+ const canvas=document.createElement('canvas');canvas.width=Math.min(640,settings.width||640);canvas.height=Math.min(480,settings.height||480);
+ const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx)return;
+ const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([input]);
+ try{await video.play()}catch(_){video.srcObject=null;return}
+ adaptiveVideoInput=input;adaptiveVideoCanvas=canvas;adaptiveVideoContext=ctx;adaptiveVideoElement=video;
+ adaptiveVideoBrightness=1;adaptiveVideoContrast=1;
+ const stream=canvas.captureStream(24),output=stream.getVideoTracks()[0];
+ if(!output){stream.getTracks().forEach(t=>t.stop());return}
+ adaptiveVideoStream=stream;adaptiveVideoTrack=output;
+ localStream.removeTrack(input);localStream.addTrack(output);
+ const draw=now=>{
+  if(!adaptiveVideoTrack||!adaptiveVideoElement||!localStream)return;
+  if(video.readyState>=2&&now-adaptiveVideoLastDraw>=33){
+   adaptiveVideoLastDraw=now;
+   if(now-adaptiveVideoLastSample>=700){
+    adaptiveVideoLastSample=now;
+    try{
+     ctx.filter='none';ctx.drawImage(video,0,0,canvas.width,canvas.height);
+     const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let total=0,count=0;
+     const stride=Math.max(4,Math.floor(data.length/6000/4)*4);
+     for(let i=0;i<data.length;i+=stride){total+=.2126*data[i]+.7152*data[i+1]+.0722*data[i+2];count++}
+     const luminance=count?total/count:110;
+     const dim=Math.max(0,Math.min(1,(92-luminance)/92));
+     adaptiveVideoBrightness=1+dim*.48;
+     adaptiveVideoContrast=1+dim*.18;
+    }catch(_){}
+   }
+   ctx.filter=`brightness(${adaptiveVideoBrightness.toFixed(2)}) contrast(${adaptiveVideoContrast.toFixed(2)})`;
+   ctx.drawImage(video,0,0,canvas.width,canvas.height);ctx.filter='none';
+  }
+  adaptiveVideoFrame=requestAnimationFrame(draw);
+ };
+ adaptiveVideoFrame=requestAnimationFrame(draw);
+ await replaceAllVideoSenders(output);
+ if($('local'))$('local').srcObject=localStream;
+}
+const _startPeerAdaptiveVideo=startPeer;
+startPeer=async function(){
+ if(!adaptiveVideoTrack&&localStream)try{await startAdaptiveVideo()}catch(e){console.warn('Correction de luminosité désactivée',e)}
+ return _startPeerAdaptiveVideo.apply(this,arguments);
+};
+const _toggleCamAdaptiveVideo=toggleCam;
+toggleCam=async function(){
+ const hadAdaptive=!!adaptiveVideoTrack;
+ const result=await _toggleCamAdaptiveVideo.apply(this,arguments);
+ if(!hadAdaptive&&localStream&&localStream.getVideoTracks().some(t=>t!==placeholderVideoTrack&&!t._pliPlaceholder))await startAdaptiveVideo().catch(e=>console.warn('Correction de luminosité désactivée',e));
+ return result;
+};
+const _changeDeviceAdaptiveVideo=changeDevice;
+changeDevice=async function(kind,id){
+ const active=!!adaptiveVideoTrack;
+ if(active)await stopAdaptiveVideo();
+ const result=await _changeDeviceAdaptiveVideo.apply(this,arguments);
+ if(active&&kind==='videoinput'&&localStream)await startAdaptiveVideo().catch(e=>console.warn('Correction de luminosité désactivée',e));
+ return result;
+};
+const _hangupAdaptiveVideo=hangup;
+hangup=function(){try{return _hangupAdaptiveVideo.apply(this,arguments)}finally{stopAdaptiveVideo();hideSelfScreenPreview();}};
