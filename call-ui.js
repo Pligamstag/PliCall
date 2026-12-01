@@ -261,7 +261,8 @@ openDeviceMenu=async function(ev,kind){await _deviceMenuWithClose(ev,kind);const
 const APPROVAL_KEY='pliRequireApproval';
 let requireApproval=true;
 try { const savedApproval=localStorage.getItem(APPROVAL_KEY); if(savedApproval!==null) requireApproval=savedApproval!=='false'; } catch(_){}
-const pendingApprovals=new Map();
+const approvalRegistry=new Map();
+const pendingApprovals=approvalRegistry,approvalDecisions=approvalRegistry;
 let waitingForApproval=false,approvalRefusedPending=false;
 function serializePendingApprovals(){return [...pendingApprovals.values()].map(x=>({member:String(x.member||''),name:String(x.name||''),peerId:String(x.peerId||'')}));}
 function canAcceptPeerCall(peerId){return !isHost || [...roomMembers.values()].some(m=>m.peerId===peerId&&m.id!==localMemberId);}
@@ -279,7 +280,7 @@ const _setupApprovalData=setupData;
 setupData=function(conn){if(!conn)return;dataConn=conn;if(conn.peer)roomDataConnections.set(conn.peer,conn);conn.on('open',()=>{if(!isHost&&conn.peer==='pli-'+roomCode){conn.send({type:'join-request',member:localMemberId,name:myName});return}const known=[...roomMembers.values()].some(m=>m.peerId===conn.peer&&m.id!==localMemberId);if(isHost&&!known)return;const me=roomMembers.get(localMemberId);if(me){me.peerId=peer?.id||me.peerId;me.isHost=isHost}try{conn.send({type:conn._meshDirect?'direct-hello':'hello',member:localMemberId,value:myName,order:me?.order||0,isHost})}catch(_){};if(isHost)sendRoomState(conn);try{conn.send({type:'mic',value:isMicOn,member:localMemberId});conn.send({type:'cam',value:isCamOn,member:localMemberId})}catch(_){};ensurePeerMesh()});conn.on('data',d=>handleRoomData(d,conn));conn.on('close',()=>{if(dataConn===conn)dataConn=allConnections()[0]||null;if(conn.peer)roomDataConnections.delete(conn.peer);if(isHost&&conn.peer){for(const [id,m]of roomMembers)if(m.peerId===conn.peer)roomMembers.delete(id);broadcastRoomState();updateParticipantCount()}else if(!isHost&&conn.peer==='pli-'+roomCode&&!intentionalHangup&&!approvalRefusedPending&&!waitingForApproval)handleHostLost('canal hôte fermé')});};
 const _handleApprovalData=handleRoomData;
 handleRoomData=function(d,conn){if(isHost&&conn?.peer&&!roomMembers.has(String(d?.member||''))&&d?.type!=='join-request'&&d?.type!=='join-approved'){return}if(d?.type==='join-request'&&isHost){addPendingApproval(d,conn);return}if(d?.type==='join-approved'&&!isHost){receiveJoinApproved(d,conn);return}if(d?.type==='join-refused'&&!isHost){approvalRefusedPending=true;setWaitingApproval(false);toast(d.message||tr('approvalRefused'));setTimeout(()=>hangup(),700);return}if(d?.type==='host-left'&&waitingForApproval){clearTimeout(joinTimer);setTimeout(()=>{if(waitingForApproval&&!intentionalHangup&&peer&&!peer.destroyed)connectToHost('pli-'+roomCode)},900);return}return _handleApprovalData(d,conn)};
-const _startPeerApproval=startPeer;startPeer=function(){_startPeerApproval.apply(this,arguments);setTimeout(()=>{if(!isHost||!peer||peer.destroyed)return;for(const item of pendingApprovals.values())if(!item.conn&&item.peerId){const c=peer.connect(item.peerId,{reliable:true});item.conn=c;setupData(c)}},1300)};
+const _startPeerApproval=startPeer;startPeer=function(){return _startPeerApproval.apply(this,arguments)};
 const _hangupApproval=hangup;hangup=function(){pendingApprovals.clear();renderApprovalQueue();setWaitingApproval(false);approvalRefusedPending=false;stopBackgroundEffect?.();_hangupApproval()};
 const _settingsApproval=renderSettings;renderSettings=function(){_settingsApproval();if(activeSettingsTab==='general'&&isHost){const c=$('settingsContent'),label=document.createElement('label');label.className='approval-setting';const input=document.createElement('input');input.type='checkbox';input.checked=requireApproval;input.id='prefApproval';const text=document.createElement('span');text.textContent=tr('approvalSetting');label.append(input,text);c.append(label);input.onchange=()=>{requireApproval=input.checked;try{localStorage.setItem(APPROVAL_KEY,String(requireApproval))}catch(_){};if(!requireApproval)for(const id of [...pendingApprovals.keys()])approveJoin(id)}}};
 window.addEventListener('DOMContentLoaded',()=>{ensureWaitingScreen();renderApprovalQueue()});
@@ -683,3 +684,89 @@ const qcApplyAdaptiveBase=qcApply;qcApply=async function(pc){const r=await qcApp
 const startScreenAdaptiveBase=startScreenShare;startScreenShare=async function(){if(adaptiveVideoTrack)await passStopAdaptiveVideo();const r=await startScreenAdaptiveBase.apply(this,arguments);return r};
 const stopScreenAdaptiveBase=stopScreenShare;stopScreenShare=async function(){const r=await stopScreenAdaptiveBase.apply(this,arguments);if(adaptiveVideoEnabled)passEnsureAdaptiveVideo();return r};
 const hangupAdaptiveFinalBase=hangup;hangup=function(){try{return hangupAdaptiveFinalBase.apply(this,arguments)}finally{if(adaptiveOutputTimer)clearInterval(adaptiveOutputTimer);adaptiveOutputTimer=0}};
+
+
+/* File d'attente unifiée : une seule Map (pending / approved / rejected), une ligne par membre. */
+function approvalPendingEntries(){return [...approvalRegistry.entries()].filter(([,v])=>v?.state==='pending')}
+function approvalDecisionFor(member){const v=approvalRegistry.get(String(member));return v&&v.state!=='pending'?v:null}
+serializePendingApprovals=function(){return approvalPendingEntries().map(([member,x])=>({member,name:String(x.name||''),peerId:String(x.peerId||'')}))};
+serializeApprovalDecisions=function(){return [...approvalRegistry.entries()].filter(([,v])=>v?.state==='approved'||v?.state==='rejected').map(([member,v])=>({member,approved:v.state==='approved',peerId:String(v.peerId||''),name:String(v.name||''),order:Number(v.order)||0,message:String(v.message||'')}))};
+function approvalBadge(){let b=$('approvalCount');if(!b){const control=document.querySelector('.top-actions .top-action');if(!control)return null;b=document.createElement('i');b.id='approvalCount';b.className='approval-count';b.setAttribute('aria-label','Demandes en attente');control.append(b)}const n=approvalPendingEntries().length;b.textContent=String(n);b.classList.toggle('hidden',!n);return b}
+function ensureApprovalList(){let box=$('pendingList');if(!box){const panel=$('peoplePanel');if(!panel)return null;box=document.createElement('section');box.id='pendingList';box.className='pending-list';const people=$('peopleList');panel.insertBefore(box,people)}return box}
+function openPeopleForRequest(){const panel=$('peoplePanel');if(panel){$('chatPanel')?.classList.remove('open');panel.classList.add('open');renderPeople()}}
+function approvalToast(item){const region=$('toastRegion');if(!region)return;const t=document.createElement('button');t.type='button';t.className='toast join-request-toast';t.textContent=`${item.name} demande à rejoindre`;t.setAttribute('aria-label',`${item.name} demande à rejoindre. Ouvrir Participants`);t.onclick=()=>{openPeopleForRequest();t.remove()};region.append(t);setTimeout(()=>t.remove(),5200)}
+function renderPendingApprovals(){
+ const box=ensureApprovalList();if(!box)return;box.replaceChildren();const entries=approvalPendingEntries();
+ if(!isHost||!entries.length){box.hidden=true;box.classList.add('hidden');approvalBadge();return}
+ box.hidden=false;box.classList.remove('hidden');const heading=document.createElement('h3');heading.textContent=`En attente (${entries.length})`;box.append(heading);
+ for(const [member,item] of entries){const row=document.createElement('div');row.className='pending-person';row.dataset.member=member;const avatar=document.createElement('span');avatar.className='av';avatar.textContent=String(item.name||'?').trim().slice(0,1)||'?';const name=document.createElement('span');name.className='pending-name';name.textContent=item.name||'Anonyme';const actions=document.createElement('span');actions.className='pending-actions';const yes=document.createElement('button');yes.type='button';yes.className='pending-accept';yes.textContent=tr('approveAccept');yes.onclick=()=>approveJoin(member);const no=document.createElement('button');no.type='button';no.className='pending-reject';no.textContent=tr('approveReject');no.onclick=()=>rejectJoin(member);actions.append(yes,no);row.append(avatar,name,actions);box.append(row)}approvalBadge();
+}
+renderApprovalQueue=function(){const old=$('approvalQueue');if(old)old.remove();renderPendingApprovals()};
+ensureWaitingScreen=function(){const old=$('waitingApproval');if(old){old.classList.add('hidden');old.remove()}return null};
+setWaitingApproval=function(on){waitingForApproval=!!on;const old=$('waitingApproval');if(old)old.remove();if(on&&$('remoteLabel'))$('remoteLabel').textContent=tr('approvalWaiting')};
+renderPeople=function(){
+ const members=[...roomMembers.values()].filter(m=>!bannedMembers.has(m.id));const row=m=>{const self=m.id===localMemberId;let controls='';if(isHost&&!self)controls=`<span class="participant-actions"><button class="participant-action" aria-label="${tr('mute')} ${escapeHtml(m.name||'')}" title="${tr('mute')}" onclick="moderate('mute','${escapeHtml(m.id)}')">🎙</button><button class="participant-action ban-action" aria-label="${tr('ban')} ${escapeHtml(m.name||'')}" title="${tr('ban')}" onclick="moderate('ban','${escapeHtml(m.id)}')">⛔</button></span>`;return `<li data-member="${escapeHtml(m.id)}"><span class="av">${escapeHtml((m.name||'?')[0])}</span><span class="nm">${escapeHtml(m.name||'?')}${self?' <i class="muted">('+tr('me')+')</i>':''}${m.isHost?' <i class="host-badge">'+tr('host')+'</i>':''}</span>${m.hand?'<span>✋</span>':''}<span class="st on"></span>${controls}</li>`};const list=$('peopleList');if(list)list.innerHTML=members.map(row).join('')||`<li class="empty">${tr('waiting')}</li>`;renderPendingApprovals();
+};
+addPendingApproval=function(d,conn){
+ if(!isHost)return;const peerId=String(conn?.peer||'');const member=String(d?.member||peerId||'');if(!member||member===localMemberId)return;
+ const prior=approvalRegistry.get(member);
+ if(prior&&prior.state==='approved'){
+  const known=roomMembers.get(member),rec={id:member,peerId,name:prior.name||known?.name||String(d.name||'Anonyme').slice(0,80),isHost:false,order:Number(prior.order)||known?.order||++nextJoinOrder};roomMembers.set(member,rec);prior.peerId=peerId;prior.name=rec.name;prior.order=rec.order;try{conn?.send({type:'join-approved',member,host:peer?.id||'pli-'+roomCode,order:rec.order})}catch(_){};broadcastRoomState();updateParticipantCount();return;
+ }
+ if(prior&&prior.state==='rejected'){try{conn?.send({type:'join-refused',member,message:prior.message||tr('approvalRefused')})}catch(_){};setTimeout(()=>{try{conn?.close()}catch(_){}},250);return}
+ if(bannedMembers.has(member)||bannedName(d?.name)){const message=tr('banDenied');approvalRegistry.set(member,{state:'rejected',member,peerId,name:String(d.name||'Anonyme').slice(0,80),message,order:0});try{conn?.send({type:'join-refused',member,message})}catch(_){};renderPendingApprovals();return}
+ if(roomMembers.has(member)){const known=roomMembers.get(member);approvalRegistry.set(member,{state:'approved',member,peerId,name:known.name||String(d.name||'Anonyme').slice(0,80),order:Number(known.order)||0});try{conn?.send({type:'join-approved',member,host:peer?.id||'pli-'+roomCode,order:Number(known.order)||0})}catch(_){};return}
+ const isNew=!prior||prior.state!=='pending';const item={...(prior||{}),state:'pending',member,name:String(d?.name||prior?.name||'Anonyme').slice(0,80),peerId,conn};approvalRegistry.set(member,item);
+ if(isNew){approvalTone();approvalToast(item)}renderPendingApprovals();if(!requireApproval)approveJoin(member);
+};
+approveJoin=function(member){if(!isHost)return;const key=String(member),item=approvalRegistry.get(key);if(!item||item.state!=='pending')return;let rec=roomMembers.get(key);if(!rec)rec={id:key,peerId:item.peerId,name:item.name,isHost:false,order:++nextJoinOrder};else rec={...rec,peerId:item.peerId,name:item.name||rec.name};roomMembers.set(key,rec);approvalRegistry.set(key,{state:'approved',member:key,peerId:item.peerId,name:rec.name,order:Number(rec.order)||0,message:''});try{item.conn?.send({type:'join-approved',member:key,host:peer?.id||'pli-'+roomCode,order:rec.order})}catch(_){};renderPendingApprovals();broadcastRoomState();updateParticipantCount()};
+rejectJoin=function(member){if(!isHost)return;const key=String(member),item=approvalRegistry.get(key);if(!item||item.state!=='pending')return;const message=tr('approvalRefused');approvalRegistry.set(key,{state:'rejected',member:key,peerId:item.peerId,name:item.name,order:0,message});try{item.conn?.send({type:'join-refused',member:key,message})}catch(_){};renderPendingApprovals();setTimeout(()=>{try{item.conn?.close()}catch(_){}},250)};
+function passHandleUnifiedApprovalData(d,conn){
+ if(d?.type==='join-request'&&isHost){addPendingApproval(d,conn);return true}
+ if(d?.type==='join-approved'&&!isHost){approvalRequestSettled=true;approvalRequestSent=false;clearTimeout(joinTimer);receiveJoinApproved(d,conn);return true}
+ if(d?.type==='join-refused'&&!isHost){approvalRequestSettled=true;approvalRequestSent=false;clearTimeout(joinTimer);approvalRefusedPending=true;setWaitingApproval(false);toast(d.message||tr('approvalRefused'));setTimeout(()=>hangup(),700);return true}
+ if(d?.type==='host-left'&&Array.isArray(d.decisions)){for(const x of d.decisions)if(x?.member){const member=String(x.member),state=x.approved?'approved':'rejected';approvalRegistry.set(member,{state,member,peerId:String(x.peerId||''),name:String(x.name||'Anonyme'),order:Number(x.order)||0,message:String(x.message||tr('approvalRefused'))})}}
+ return false;
+}
+handleRoomData=function(d,conn){if(passHandleUnifiedApprovalData(d,conn))return;const safe=d?.type==='host-left'&&Array.isArray(d.decisions)?{...d,decisions:[]}:d;return handleRoomDataBaseUnified(safe,conn)};
+/* Les callbacks de données sont centralisés et idempotents : pas de popup ni de double abonnement. */
+const handleRoomDataBaseUnified=(function(){return _handleApprovalDecisionHandoff})();// délégation au flux salle déjà chaîné
+setupData=function(conn){
+ if(!conn||conn._pliUnifiedApprovalHandlers)return;conn._pliUnifiedApprovalHandlers=true;if(conn.peer)roomDataConnections.set(conn.peer,conn);dataConn=conn;
+ conn.on('open',()=>{if(!isHost&&conn.peer==='pli-'+roomCode){if(!approvalRequestSettled&&!approvalRequestSent){approvalRequestSent=true;try{conn.send({type:'join-request',member:localMemberId,name:myName})}catch(_){}}return}const me=roomMembers.get(localMemberId);if(me){me.peerId=peer?.id||me.peerId;me.isHost=isHost}try{conn.send({type:conn._meshDirect?'direct-hello':'hello',member:localMemberId,value:myName,order:me?.order||0,isHost})}catch(_){};if(isHost)sendRoomState(conn);try{conn.send({type:'mic',value:isMicOn,member:localMemberId});conn.send({type:'cam',value:isCamOn,member:localMemberId})}catch(_){};ensurePeerMesh()});
+ conn.on('data',d=>{if(passHandleUnifiedApprovalData(d,conn))return;const safe=d?.type==='host-left'&&Array.isArray(d.decisions)?{...d,decisions:[]}:d;handleRoomDataBaseUnified(safe,conn)});
+ conn.on('close',()=>{if(dataConn===conn)dataConn=allConnections()[0]||null;if(conn.peer)roomDataConnections.delete(conn.peer);if(isHost&&conn.peer){for(const [id,m]of roomMembers)if(m.peerId===conn.peer)roomMembers.delete(id);broadcastRoomState();updateParticipantCount()}else if(!isHost&&conn.peer==='pli-'+roomCode&&!intentionalHangup&&!approvalRefusedPending&&!waitingForApproval)handleHostLost('canal hôte fermé')});
+ conn.on('error',e=>console.warn('Data mesh',e));
+};
+const addUnifiedApprovalInit=()=>{const old=$('approvalQueue');if(old)old.remove();ensureWaitingScreen();renderPendingApprovals()};window.addEventListener('DOMContentLoaded',addUnifiedApprovalInit,{once:true});
+
+
+/* Traitement sortant final : statistiques robustes (moyenne + percentiles), lift des ombres permanent, gain réactif plafonné à 3×. */
+let adaptiveStats={mean:128,p10:90,p25:105,p50:128,p90:190},adaptiveGain=1.04,adaptiveGamma=.96,adaptiveContrast=1.02,adaptiveLift=3,adaptiveLastMean=128,adaptiveSampleCanvas=null,adaptiveSampleContext=null;
+function videoLuminanceStats(pixels){const vals=[];let total=0,count=0;for(let i=0;i<pixels.length;i+=4){const y=.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2];vals.push(y);total+=y;count++}vals.sort((a,b)=>a-b);const at=q=>vals.length?vals[Math.min(vals.length-1,Math.floor((vals.length-1)*q))]:0;return{mean:count?total/count:0,p10:at(.10),p25:at(.25),p50:at(.50),p90:at(.90)}}
+videoLuminance=px=>videoLuminanceStats(px).mean;
+adaptivePixelTransform=function(image,gain=1,gamma=1,contrast=1,lift=0){const d=image.data;for(let i=0;i<d.length;i+=4){for(let c=0;c<3;c++){let x=d[i+c]/255;x=Math.min(1,Math.max(0,x*gain));x=Math.pow(x,gamma);x=(x-.5)*contrast+.5+(lift/255);d[i+c]=Math.max(0,Math.min(255,Math.round(x*255)))}}return image};
+passStopAdaptiveVideo=async function(){if(adaptiveVideoFrame){cancelAnimationFrame(adaptiveVideoFrame);adaptiveVideoFrame=0}if(adaptiveOutputTimer){clearInterval(adaptiveOutputTimer);adaptiveOutputTimer=0}const input=adaptiveVideoInput,output=adaptiveVideoTrack;try{await passReplaceAllVideoSenders(input)}catch(_){}try{adaptiveVideoElement?.pause();if(adaptiveVideoElement)adaptiveVideoElement.srcObject=null}catch(_){}if(output){localStream?.removeTrack(output);try{output.stop()}catch(_){}}if(input&&input.readyState!=='ended'&&localStream&&!localStream.getTracks().includes(input))localStream.addTrack(input);adaptiveVideoTrack=null;adaptiveVideoStream?.getTracks().forEach(t=>{if(t!==output)t.stop()});adaptiveVideoStream=null;adaptiveVideoCanvas=null;adaptiveVideoContext=null;adaptiveVideoElement=null;adaptiveVideoInput=null;adaptiveSampleCanvas=null;adaptiveSampleContext=null;adaptiveGain=1.04;adaptiveGamma=.96;adaptiveContrast=1.02;adaptiveLift=3;if($('local')&&localStream&&!isScreenSharing)$('local').srcObject=localStream};
+passStartAdaptiveVideo=async function(){
+ if(!adaptiveVideoEnabled||adaptiveVideoTrack||!localStream||!HTMLCanvasElement.prototype.captureStream||isScreenSharing)return;
+ const input=localStream.getVideoTracks().find(t=>t!==placeholderVideoTrack&&!t._pliPlaceholder&&!t._pliAdaptive);if(!input||input.readyState==='ended')return;
+ let stream=null;try{const settings=input.getSettings?.()||{},canvas=document.createElement('canvas');canvas.width=Math.min(640,settings.width||640);canvas.height=Math.min(480,settings.height||480);const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx)throw Error('Canvas indisponible');ctx.imageSmoothingQuality='high';
+ adaptiveSampleCanvas=document.createElement('canvas');adaptiveSampleCanvas.width=80;adaptiveSampleCanvas.height=60;adaptiveSampleContext=adaptiveSampleCanvas.getContext('2d',{willReadFrequently:true});if(!adaptiveSampleContext)throw Error('Échantillonnage indisponible');
+ const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([input]);await video.play();stream=canvas.captureStream(24);const output=stream.getVideoTracks()[0];if(!output)throw Error('captureStream sans piste vidéo');output._pliAdaptive=true;adaptiveVideoInput=input;adaptiveVideoElement=video;adaptiveVideoCanvas=canvas;adaptiveVideoContext=ctx;adaptiveVideoStream=stream;adaptiveVideoTrack=output;adaptiveLastMean=adaptiveStats.mean=128;adaptiveGain=1.04;adaptiveGamma=.96;adaptiveContrast=1.02;adaptiveLift=3;
+ localStream.removeTrack(input);localStream.addTrack(output);
+ const draw=()=>{if(!adaptiveVideoTrack||!adaptiveVideoElement||video.readyState<2)return;try{
+  const now=performance.now();adaptiveSampleContext.drawImage(video,0,0,80,60);const stats=videoLuminanceStats(adaptiveSampleContext.getImageData(0,0,80,60).data);adaptiveStats=stats;
+  const drop=adaptiveLastMean-stats.mean;adaptiveLastMean=stats.mean;
+  const darkness=Math.max(0,Math.min(1,(112-stats.mean)/100));
+  const targetGain=Math.min(3,Math.max(1.035,1.04+darkness*1.95+Math.max(0,drop-8)/46));
+  const targetGamma=stats.p25<42?.67:stats.p25<68?.74:stats.mean<100?.81:stats.mean<145?.88:.94;
+  const targetContrast=stats.mean<80?1.10:stats.mean<130?1.07:1.035;
+  const targetLift=stats.p10<32?12:stats.p10<60?9:stats.p10<90?6:4;
+  const alpha=drop>18?.62:(targetGain<adaptiveGain?.10:.28);
+  adaptiveGain+=(targetGain-adaptiveGain)*alpha;adaptiveGamma+=(targetGamma-adaptiveGamma)*Math.max(alpha,.18);adaptiveContrast+=(targetContrast-adaptiveContrast)*.18;adaptiveLift+=(targetLift-adaptiveLift)*.22;
+  ctx.filter='none';ctx.drawImage(video,0,0,canvas.width,canvas.height);const frame=ctx.getImageData(0,0,canvas.width,canvas.height);adaptivePixelTransform(frame,adaptiveGain,adaptiveGamma,adaptiveContrast,adaptiveLift);ctx.putImageData(frame,0,0);
+ }catch(e){console.warn('Traitement luminosité',e);void passStopAdaptiveVideo()}};
+ adaptiveOutputTimer=setInterval(draw,45);draw();await passReplaceAllVideoSenders(output);if($('local')&&!isScreenSharing)$('local').srcObject=localStream;
+ }catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());try{await passReplaceAllVideoSenders(input)}catch(_){}if(localStream&&!localStream.getTracks().includes(input)&&input.readyState!=='ended')localStream.addTrack(input);adaptiveVideoTrack=null;adaptiveVideoInput=null;adaptiveVideoStream=null;adaptiveVideoCanvas=null;adaptiveVideoContext=null;adaptiveVideoElement=null;adaptiveSampleCanvas=null;adaptiveSampleContext=null;console.warn('Traitement vidéo indisponible, piste d’origine conservée',e)}
+};
+stopAdaptiveVideo=passStopAdaptiveVideo;startAdaptiveVideo=passStartAdaptiveVideo;ensureAdaptiveVideo=passEnsureAdaptiveVideo;
