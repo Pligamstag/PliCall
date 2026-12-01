@@ -183,3 +183,14 @@
 .self-screen-tile .label{left:8px;bottom:8px;padding:4px 8px;font-size:11px;background:rgba(6,9,14,.78)}
 @media(max-width:780px){.self-screen-tile{left:10px;bottom:150px;width:min(42vw,250px);min-width:120px}}
 @media(max-width:460px){.self-screen-tile{left:8px;bottom:142px;width:min(40vw,180px);min-width:105px}.self-screen-tile .label{font-size:9px;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+/* Invitation persistante dans la barre d'actions, y compris en mode idle et sur mobile. */
+#bar #inviteButton.invite-action{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto;min-width:68px;min-height:40px;padding:8px 12px;border:1px solid #68b8ee;border-radius:12px;background:#173a52;color:#fff;font-weight:700;cursor:pointer;opacity:1;visibility:visible;z-index:30}
+#call.idle #bar{opacity:1;transform:none;pointer-events:auto}
+#call.idle #bar #inviteButton{opacity:1;visibility:visible;pointer-events:auto}
+@media(max-width:460px){#bar #inviteButton.invite-action{min-width:56px;padding:6px 9px;font-size:12px}}
+/* L’aperçu partagé reste une tuile locale distincte de la caméra. */
+#stage>.self-screen-tile{position:absolute!important;z-index:14!important;left:16px!important;right:auto!important;top:auto!important;bottom:96px!important;width:min(34vw,340px)!important;height:auto!important;aspect-ratio:16/9!important;min-width:170px!important;max-width:42vw!important;display:block!important;overflow:hidden!important;pointer-events:none!important;background:#080a10!important}
+#stage>.self-screen-tile video{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important}
+@media(max-width:780px){#stage>.self-screen-tile{left:10px!important;bottom:150px!important;width:min(42vw,250px)!important;min-width:120px!important}}
+@media(max-width:460px){#stage>.self-screen-tile{left:8px!important;bottom:142px!important;width:min(40vw,180px)!important;min-width:105px!important}}
