@@ -1250,7 +1250,7 @@ function hangup() {
   usingRelay = false;
   redials = 0;
   if (isHost) {
-    const bye = { type:'host-left', host:localMemberId, members:sortedMembers().map(m=>({...m})), bans: typeof bannedMembers !== 'undefined' ? [...bannedMembers.entries()] : [], pending: typeof serializePendingApprovals === 'function' ? serializePendingApprovals() : [] };
+    const bye = { type:'host-left', host:localMemberId, members:sortedMembers().map(m=>({...m})), bans: typeof bannedMembers !== 'undefined' ? [...bannedMembers.entries()] : [], pending: typeof serializePendingApprovals === 'function' ? serializePendingApprovals() : [], decisions: typeof serializeApprovalDecisions === 'function' ? serializeApprovalDecisions() : [] };
     for (const conn of roomDataConnections.values()) try { if (conn.open) conn.send(bye); } catch (_) {}
   } else if (dataConn?.open) { try { dataConn.send({ type:'member-left', member:localMemberId }); } catch (_) {} }
   if (currentCall) currentCall.close();
