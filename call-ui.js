@@ -215,7 +215,7 @@ const outgoingFiles = new Map(), incomingFiles = new Map(), completedTransfers =
 const formatBytes = n => n < 1048576 ? `${Math.max(1,Math.round(n/1024))} Ko` : `${(n/1048576).toFixed(1)} Mo`;
 function roomBaseCode(){return String(roomCode||'').split('-')[0]||$('code_out')?.textContent||'—'}
 function refreshRoomInvite(){const c=$('roomCodeDisplay');if(c)c.textContent=roomBaseCode();const b=$('.invite-copy');if(b)b.textContent=appLang==='fr'?'Copier le lien':tr('inviteLink');}
-async function copyRoomInvite(){const link=inviteLink();try{await navigator.clipboard.writeText(link);toast(appLang==='fr'?'Lien d’invitation copié':'Invitation link copied')}catch(_){prompt(appLang==='fr'?'Copiez ce lien :':'Copy this link:',link)}}
+async function passCopyRoomInvite(){const link=inviteLink();const done=()=>toast(appLang==='fr'?'Lien copié':'Link copied');try{if(navigator.clipboard?.writeText){navigator.clipboard.writeText(link).then(done,()=>inviteFallback(link));return}}catch(_){}inviteFallback(link)}
 const _enterWithInvite=enterCall;
 enterCall=function(){const r=_enterWithInvite.apply(this,arguments);setTimeout(refreshRoomInvite,0);return r};
 const _startTimerInvite=startTimer;
@@ -269,10 +269,10 @@ function ensureWaitingScreen(){let el=$('waitingApproval');if(!el){el=document.c
 function setWaitingApproval(on){waitingForApproval=!!on;const el=ensureWaitingScreen();el.textContent=tr('approvalWaiting');el.classList.toggle('hidden',!on);if(on){$('remoteLabel').textContent=tr('approvalWaiting');$('remoteAvatar').style.display='flex';$('remoteAvatar').textContent='…'}}
 function approvalTone(){try{playUiSound('approval')}catch(_){}}
 function renderApprovalQueue(){let box=$('approvalQueue');if(!box){box=document.createElement('aside');box.id='approvalQueue';box.className='approval-queue';box.setAttribute('aria-live','polite');document.body.append(box)}box.replaceChildren();if(!isHost||!pendingApprovals.size){box.classList.add('hidden');return}box.classList.remove('hidden');const heading=document.createElement('strong');heading.textContent=tr('approvalTitle');box.append(heading);for(const item of pendingApprovals.values()){const row=document.createElement('div');row.className='approval-item';const label=document.createElement('span');label.textContent=item.name;const actions=document.createElement('span');for(const [key,action] of [['approveAccept',()=>approveJoin(item.member)],['approveReject',()=>rejectJoin(item.member)]]){const b=document.createElement('button');b.type='button';b.textContent=tr(key);b.onclick=action;actions.append(b)}row.append(label,actions);box.append(row)}}
-function addPendingApproval(d,conn){const member=String(d.member||'');if(!member||member===localMemberId)return;if(roomMembers.has(member))return;if(bannedMembers.has(member)||bannedName(d.name)){try{conn.send({type:'join-refused',message:tr('banDenied')})}catch(_){};return}const prior=pendingApprovals.get(member);pendingApprovals.set(member,{member,name:String(d.name||'Anonyme').slice(0,80),peerId:conn.peer,conn});if(!prior)approvalTone();if(!requireApproval){approveJoin(member);return}renderApprovalQueue();}
-function approveJoin(member){if(!isHost)return;const item=pendingApprovals.get(String(member));if(!item)return;pendingApprovals.delete(String(member));const rec={id:item.member,peerId:item.peerId,name:item.name,isHost:false,order:++nextJoinOrder};roomMembers.set(rec.id,rec);try{item.conn.send({type:'join-approved',member:rec.id,host:peer?.id||'pli-'+roomCode,order:rec.order})}catch(_){};renderApprovalQueue();broadcastRoomState();updateParticipantCount();}
-function rejectJoin(member){if(!isHost)return;const item=pendingApprovals.get(String(member));if(!item)return;pendingApprovals.delete(String(member));try{item.conn.send({type:'join-refused',message:tr('approvalRefused')})}catch(_){};renderApprovalQueue();setTimeout(()=>{try{item.conn.close()}catch(_){}},250)}
-function receiveJoinApproved(d,conn){waitingForApproval=false;setWaitingApproval(false);registerLocalMember();const me=roomMembers.get(localMemberId);if(me){me.peerId=peer?.id;me.order=Number(d.order)||me.order}if(conn?.open){conn.send({type:'hello',value:myName,member:localMemberId,order:me?.order,isHost:false});conn.send({type:'mic',value:isMicOn,member:localMemberId});conn.send({type:'cam',value:isCamOn,member:localMemberId})}const hostId='pli-'+roomCode;clearTimeout(joinTimer);const call=peer?.call(hostId,localStream);if(call){currentCall=call;attachRemote(call)};toast(tr('approvalAccepted'));}
+function passAddPendingApproval(d,conn){const member=String(d.member||'');if(!member||member===localMemberId)return;if(roomMembers.has(member))return;if(bannedMembers.has(member)||bannedName(d.name)){try{conn.send({type:'join-refused',message:tr('banDenied')})}catch(_){};return}const prior=pendingApprovals.get(member);pendingApprovals.set(member,{member,name:String(d.name||'Anonyme').slice(0,80),peerId:conn.peer,conn});if(!prior)approvalTone();if(!requireApproval){approveJoin(member);return}renderApprovalQueue();}
+function passApproveJoin(member){if(!isHost)return;const item=pendingApprovals.get(String(member));if(!item)return;pendingApprovals.delete(String(member));const rec={id:item.member,peerId:item.peerId,name:item.name,isHost:false,order:++nextJoinOrder};roomMembers.set(rec.id,rec);try{item.conn.send({type:'join-approved',member:rec.id,host:peer?.id||'pli-'+roomCode,order:rec.order})}catch(_){};renderApprovalQueue();broadcastRoomState();updateParticipantCount();}
+function passRejectJoin(member){if(!isHost)return;const item=pendingApprovals.get(String(member));if(!item)return;pendingApprovals.delete(String(member));try{item.conn.send({type:'join-refused',message:tr('approvalRefused')})}catch(_){};renderApprovalQueue();setTimeout(()=>{try{item.conn.close()}catch(_){}},250)}
+function receiveJoinApproved(d,conn){if(approvalRequestSettled&&currentCall)return;approvalRequestSettled=true;waitingForApproval=false;setWaitingApproval(false);registerLocalMember();const me=roomMembers.get(localMemberId);if(me){me.peerId=peer?.id;me.order=Number(d.order)||me.order}if(conn?.open){conn.send({type:'hello',value:myName,member:localMemberId,order:me?.order,isHost:false});conn.send({type:'mic',value:isMicOn,member:localMemberId});conn.send({type:'cam',value:isCamOn,member:localMemberId})}const hostId='pli-'+roomCode;clearTimeout(joinTimer);const call=peer?.call(hostId,localStream);if(call){currentCall=call;attachRemote(call)};toast(tr('approvalAccepted'));}
 const _connectApproval=connectToHost;
 connectToHost=function(hostId){clearTimeout(joinTimer);waitingForApproval=true;setWaitingApproval(true);const conn=peer.connect(hostId,{reliable:true});setupData(conn);joinTimer=setTimeout(()=>{if(waitingForApproval&&!intentionalHangup){$('remoteLabel').textContent=tr('approvalTimeout')}},20000)};
 const _setupApprovalData=setupData;
@@ -295,7 +295,7 @@ addReceivedFile=function(author,meta,blob){_addReceivedZipUI(author,meta,blob);i
 let segmentationInstance=null,segmentationScriptPromise=null,processedVideoTrack=null,originalVideoTrack=null,backgroundCanvas=null,backgroundStream=null,backgroundFrame=0;
 function loadSegmentation(){if(segmentationScriptPromise)return segmentationScriptPromise;segmentationScriptPromise=new Promise((resolve,reject)=>{if(window.SelfieSegmentation){resolve();return}const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js';s.async=true;s.onload=()=>window.SelfieSegmentation?resolve():reject(Error('MediaPipe absent'));s.onerror=()=>reject(Error('CDN MediaPipe indisponible'));document.head.append(s)});return segmentationScriptPromise}
 async function setBackgroundEffect(mode){if(mode==='none'){await stopBackgroundEffect();setVideoPreview('none');return}if(mode==='blur'){await stopBackgroundEffect();setVideoPreview('blur');return}if(mode==='gradient'){await stopBackgroundEffect();setVideoPreview('gradient');return}if(mode!=='cutout')return;try{await loadSegmentation();const inputTrack=localStream?.getVideoTracks().find(t=>!t._pliPlaceholder);if(!inputTrack)throw Error('Caméra indisponible');originalVideoTrack=inputTrack;const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([inputTrack]);await video.play();backgroundCanvas=document.createElement('canvas');backgroundCanvas.width=inputTrack.getSettings().width||640;backgroundCanvas.height=inputTrack.getSettings().height||480;const ctx=backgroundCanvas.getContext('2d');segmentationInstance=new SelfieSegmentation({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${f}`});segmentationInstance.setOptions({modelSelection:1});segmentationInstance.onResults(results=>{ctx.clearRect(0,0,backgroundCanvas.width,backgroundCanvas.height);const person=document.createElement('canvas');person.width=backgroundCanvas.width;person.height=backgroundCanvas.height;const pc=person.getContext('2d');pc.drawImage(results.image,0,0,person.width,person.height);pc.globalCompositeOperation='destination-in';pc.drawImage(results.segmentationMask,0,0,person.width,person.height);ctx.fillStyle='#193945';ctx.fillRect(0,0,backgroundCanvas.width,backgroundCanvas.height);ctx.globalAlpha=.35;ctx.fillStyle='#d19a65';ctx.fillRect(0,0,backgroundCanvas.width,backgroundCanvas.height);ctx.globalAlpha=1;ctx.drawImage(person,0,0)});const pump=async()=>{if(!segmentationInstance||!video.isConnected&&intentionalHangup)return;try{await segmentationInstance.send({image:video})}catch(_){};backgroundFrame=requestAnimationFrame(pump)};await segmentationInstance.send({image:video});pump();backgroundStream=backgroundCanvas.captureStream(24);processedVideoTrack=backgroundStream.getVideoTracks()[0];localStream.removeTrack(inputTrack);localStream.addTrack(processedVideoTrack);await replaceAllVideoSenders(processedVideoTrack);$('local').srcObject=backgroundStream;setVideoPreview('none');try{localStorage.setItem('pliVideoPreview','cutout')}catch(_){} }catch(e){await stopBackgroundEffect();setVideoPreview('blur');toast(`${tr('backgroundFallback')}: ${e.message}`)}}
-async function replaceAllVideoSenders(track){const senders=[];for(const c of meshCalls.values())c.peerConnection?.getSenders().forEach(s=>{if(s.track?.kind==='video'&&!senders.includes(s))senders.push(s)});currentCall?.peerConnection?.getSenders().forEach(s=>{if(s.track?.kind==='video'&&!senders.includes(s))senders.push(s)});for(const s of senders)try{await s.replaceTrack(track)}catch(_){} }
+async function replaceAllVideoSendersLegacy(track){const senders=[];for(const c of meshCalls.values())c.peerConnection?.getSenders().forEach(s=>{if(s.track?.kind==='video'&&!senders.includes(s))senders.push(s)});currentCall?.peerConnection?.getSenders().forEach(s=>{if(s.track?.kind==='video'&&!senders.includes(s))senders.push(s)});for(const s of senders)try{await s.replaceTrack(track)}catch(_){} }
 async function stopBackgroundEffect(){if(backgroundFrame)cancelAnimationFrame(backgroundFrame);backgroundFrame=0;try{await segmentationInstance?.close()}catch(_){}segmentationInstance=null;if(processedVideoTrack){const senders=[];for(const c of meshCalls.values())c.peerConnection?.getSenders().forEach(s=>{if(s.track?.kind==='video'&&!senders.includes(s))senders.push(s)});currentCall?.peerConnection?.getSenders().forEach(s=>{if(s.track?.kind==='video'&&!senders.includes(s))senders.push(s)});for(const s of senders)try{await s.replaceTrack(originalVideoTrack)}catch(_){};localStream?.removeTrack(processedVideoTrack);processedVideoTrack.stop();backgroundStream?.getTracks().forEach(t=>t.stop());if(originalVideoTrack&&localStream&&!localStream.getTracks().includes(originalVideoTrack))localStream.addTrack(originalVideoTrack);if($('local'))$('local').srcObject=localStream}processedVideoTrack=null;originalVideoTrack=null;backgroundStream=null;backgroundCanvas=null}
 const _renderVideoBackground=renderSettings;renderSettings=function(){_renderVideoBackground();if(activeSettingsTab==='video'){const select=$('prefBackground');if(select){const cut=document.createElement('option');cut.value='cutout';cut.textContent=tr('backgroundCutout');const grad=document.createElement('option');grad.value='gradient';grad.textContent=tr('backgroundGradient');select.append(cut,grad);select.value=localStorage.getItem('pliVideoPreview')||'none';select.onchange=()=>setBackgroundEffect(select.value)}}};
 setVideoPreview=function(mode){try{localStorage.setItem('pliVideoPreview',mode)}catch(_){};const v=$('local');if(!v)return;v.style.filter=mode==='blur'?'blur(3px)':'';v.style.background=mode==='gradient'?'linear-gradient(135deg,#123743,#d19a65,#27305c)':''};
@@ -355,7 +355,7 @@ async function startScreenShare(withAudio=false){
   screenAudioOriginals=[];
   if(audio){for(const sender of screenMediaSenders('audio')){screenAudioOriginals.push([sender,sender.track]);await sender.replaceTrack(audio)}}
   for(const sender of screenMediaSenders('video'))await sender.replaceTrack(vt);
-  screenStream=stream;$('local').srcObject=screenStream;isScreenSharing=true;
+  screenStream=stream;$('local').srcObject=localStream;isScreenSharing=true;showSelfScreenPreview(stream);
   vt.onended=()=>stopScreenShare();
   if(audio)audio.onended=()=>stopScreenShare();
  }catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());screenStream=null;isScreenSharing=false;if(e.name!=='AbortError')toast(e.message||tr('screenAudioMissing'))}
@@ -367,15 +367,13 @@ stopScreenShare=async function(){
  for(const [sender,original] of screenAudioOriginals)try{await sender.replaceTrack(original||null)}catch(_){}
  screenAudioOriginals=[];
  active.getTracks().forEach(t=>{t.onended=null;t.stop()});screenStream=null;isScreenSharing=false;
- if($('local'))$('local').srcObject=localStream;
+ if($('local'))$('local').srcObject=localStream;hideSelfScreenPreview();
 };
 
 
 /* Correctif de l’idempotence des décisions d’accès, y compris après reconnexion. */
-const approvalDecisions = new Map(); // member -> {approved, name, order, message}
-function serializeApprovalDecisions(){
- return [...approvalDecisions.entries()].map(([member,d])=>({member,approved:!!d.approved,name:String(d.name||''),order:Number(d.order)||0,message:String(d.message||'')}));
-}
+// approvalDecisions est partagé avec le registre central défini plus bas.
+
 const _handleApprovalDecisionHandoff=handleRoomData;
 handleRoomData=function(d,conn){
  if(d?.type==='host-left'&&Array.isArray(d.decisions)){
@@ -477,7 +475,7 @@ stopScreenShare=async function(){
 
 /* Détection de luminosité faible et correction uniquement sur la vidéo sortante. */
 let adaptiveVideoInput=null,adaptiveVideoTrack=null,adaptiveVideoStream=null,adaptiveVideoCanvas=null,adaptiveVideoContext=null,adaptiveVideoElement=null,adaptiveVideoFrame=0,adaptiveVideoLastDraw=0,adaptiveVideoLastSample=0,adaptiveVideoBrightness=1,adaptiveVideoContrast=1;
-async function stopAdaptiveVideo(){
+async function passStopAdaptiveVideo(){
  if(adaptiveVideoFrame)cancelAnimationFrame(adaptiveVideoFrame);adaptiveVideoFrame=0;
  if(adaptiveVideoElement){adaptiveVideoElement.pause();adaptiveVideoElement.srcObject=null;}
  if(adaptiveVideoStream)adaptiveVideoStream.getTracks().forEach(t=>t.stop());
@@ -485,7 +483,7 @@ async function stopAdaptiveVideo(){
  if(adaptiveVideoInput&&adaptiveVideoInput.readyState!=='ended'&&localStream&&!localStream.getTracks().includes(adaptiveVideoInput))localStream.addTrack(adaptiveVideoInput);
  adaptiveVideoTrack=null;adaptiveVideoStream=null;adaptiveVideoCanvas=null;adaptiveVideoContext=null;adaptiveVideoElement=null;adaptiveVideoInput=null;
 }
-async function startAdaptiveVideo(){
+async function passStartAdaptiveVideo(){
  if(adaptiveVideoTrack||!localStream||!HTMLCanvasElement.prototype.captureStream)return;
  const input=localStream.getVideoTracks().find(t=>t!==placeholderVideoTrack&&!t._pliPlaceholder);
  if(!input||input.readyState==='ended')return;
@@ -548,3 +546,140 @@ changeDevice=async function(kind,id){
 };
 const _hangupAdaptiveVideo=hangup;
 hangup=function(){try{return _hangupAdaptiveVideo.apply(this,arguments)}finally{stopAdaptiveVideo();hideSelfScreenPreview();}};
+
+/* Correctifs ciblés de la passe : invitation persistante, file centralisée et vidéo sortante. */
+function passCopyRoomInvite(){
+ const link=inviteLink();
+ const done=()=>toast(appLang==='fr'?'Lien copié':'Link copied');
+ try{
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(link).then(done,()=>inviteFallback(link));return}
+ }catch(_){}
+ inviteFallback(link);
+}
+function inviteFallback(link){
+ try{const t=document.createElement('textarea');t.value=link;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();const ok=document.execCommand&&document.execCommand('copy');t.remove();if(ok){toast(appLang==='fr'?'Lien copié':'Link copied');return}}catch(_){}
+ try{prompt(appLang==='fr'?'Copiez le lien de l’appel :':'Copy the call link:',link)}catch(_){}
+}
+
+// Une entrée visuelle et une décision par identifiant stable de membre.
+const approvalPeerConnections=new Map();
+let approvalRequestSettled=false;
+let approvalRequestSent=false;
+function decisionFor(member,peerId){const d=approvalDecisions.get(String(member));return d&&(d.peerId==null||String(d.peerId)===String(peerId))?d:null}
+function passAddPendingApproval(d,conn){
+ const member=String(d?.member||''),peerId=String(conn?.peer||'');if(!member||member===localMemberId)return;
+ const decision=decisionFor(member,peerId);
+ if(decision){try{conn.send({type:decision.approved?'join-approved':'join-refused',member,host:peer?.id||'pli-'+roomCode,order:decision.order||0,message:decision.message||tr('approvalRefused')})}catch(_){};if(!decision.approved)setTimeout(()=>{try{conn.close()}catch(_){}},250);return}
+ if(bannedMembers.has(member)||bannedName(d.name)){try{conn.send({type:'join-refused',message:tr('banDenied')})}catch(_){};approvalDecisions.set(member,{approved:false,peerId,name:String(d.name||'').slice(0,80),message:tr('banDenied'),order:0});return}
+ const known=roomMembers.get(member);
+ if(known){const rec={...known,peerId};roomMembers.set(member,rec);const dec={approved:true,peerId,name:rec.name||String(d.name||'Anonyme').slice(0,80),order:Number(rec.order)||0,message:''};approvalDecisions.set(member,dec);try{conn.send({type:'join-approved',member,host:peer?.id||'pli-'+roomCode,order:dec.order})}catch(_){};return}
+ const prior=pendingApprovals.get(member);const item={member,name:String(d.name||prior?.name||'Anonyme').slice(0,80),peerId,conn};pendingApprovals.set(member,item);
+ if(!prior)approvalTone();
+ if(!requireApproval){approveJoin(member);return}
+ renderApprovalQueue();
+}
+function passApproveJoin(member){
+ if(!isHost)return;const key=String(member),item=pendingApprovals.get(key);if(!item){const d=approvalDecisions.get(key);if(d?.approved&&d.peerId){const c=roomDataConnections.get(d.peerId);try{c?.send({type:'join-approved',member:key,host:peer?.id||'pli-'+roomCode,order:d.order||0})}catch(_){}}return}
+ pendingApprovals.delete(key);let rec=roomMembers.get(key);if(!rec)rec={id:key,peerId:item.peerId,name:item.name,isHost:false,order:++nextJoinOrder};else rec={...rec,peerId:item.peerId};
+ roomMembers.set(key,rec);approvalDecisions.set(key,{approved:true,peerId:item.peerId,name:rec.name,order:Number(rec.order)||0,message:''});
+ try{item.conn?.send({type:'join-approved',member:key,host:peer?.id||'pli-'+roomCode,order:rec.order})}catch(_){}
+ renderApprovalQueue();broadcastRoomState();updateParticipantCount();
+}
+function passRejectJoin(member){
+ if(!isHost)return;const key=String(member),item=pendingApprovals.get(key);if(!item){const d=approvalDecisions.get(key);if(d&&!d.approved)return;return}
+ pendingApprovals.delete(key);const message=tr('approvalRefused');approvalDecisions.set(key,{approved:false,peerId:item.peerId,name:item.name,order:0,message});
+ try{item.conn?.send({type:'join-refused',member:key,message})}catch(_){}
+ renderApprovalQueue();setTimeout(()=>{try{item.conn?.close()}catch(_){}},250);
+}
+addPendingApproval=passAddPendingApproval;approveJoin=passApproveJoin;rejectJoin=passRejectJoin;copyRoomInvite=passCopyRoomInvite;
+const serializeApprovalDecisionsBase=typeof serializeApprovalDecisions==='function'?serializeApprovalDecisions:null;
+function passSerializeApprovalDecisions(){return [...approvalDecisions.entries()].map(([member,d])=>({member,approved:!!d.approved,peerId:String(d.peerId||''),name:String(d.name||''),order:Number(d.order)||0,message:String(d.message||'')}))}
+serializeApprovalDecisions=passSerializeApprovalDecisions;
+const setupDataCentralBase=setupData;
+setupData=function(conn){
+ if(!conn||conn._pliCentralDataHandlers)return;conn._pliCentralDataHandlers=true;
+ if(conn.peer){approvalPeerConnections.set(String(conn.peer),conn);roomDataConnections.set(conn.peer,conn)}dataConn=conn;
+ conn.on('open',()=>{
+  if(!isHost&&conn.peer==='pli-'+roomCode){
+   if(!approvalRequestSettled&&!approvalRequestSent){approvalRequestSent=true;try{conn.send({type:'join-request',member:localMemberId,name:myName})}catch(_){}}
+   return;
+  }
+  const me=roomMembers.get(localMemberId);if(me){me.peerId=peer?.id||me.peerId;me.isHost=isHost}
+  try{conn.send({type:conn._meshDirect?'direct-hello':'hello',member:localMemberId,value:myName,order:me?.order||0,isHost})}catch(_){}
+  if(isHost)sendRoomState(conn);
+  try{conn.send({type:'mic',value:isMicOn,member:localMemberId});conn.send({type:'cam',value:isCamOn,member:localMemberId})}catch(_){}
+  ensurePeerMesh();
+ });
+ conn.on('data',d=>{
+  if(d?.type==='join-request'&&isHost){addPendingApproval(d,conn);return}
+  if(d?.type==='join-approved'&&!isHost){approvalRequestSettled=true;approvalRequestSent=false;clearTimeout(joinTimer);receiveJoinApproved(d,conn);return}
+  if(d?.type==='join-refused'&&!isHost){approvalRequestSettled=true;approvalRequestSent=false;clearTimeout(joinTimer);approvalRefusedPending=true;setWaitingApproval(false);toast(d.message||tr('approvalRefused'));setTimeout(()=>hangup(),700);return}
+  if(d?.type==='host-left'&&Array.isArray(d.decisions)){for(const x of d.decisions)if(x?.member)approvalDecisions.set(String(x.member),{approved:!!x.approved,peerId:String(x.peerId||''),name:String(x.name||'Anonyme'),order:Number(x.order)||0,message:String(x.message||tr('approvalRefused'))})}
+  handleRoomData(d,conn);
+ });
+ conn.on('close',()=>{
+  if(approvalPeerConnections.get(String(conn.peer))===conn)approvalPeerConnections.delete(String(conn.peer));
+  if(roomDataConnections.get(conn.peer)===conn)roomDataConnections.delete(conn.peer);
+  if(dataConn===conn)dataConn=allConnections()[0]||null;
+  if(isHost&&conn.peer){for(const [id,m] of roomMembers)if(m.peerId===conn.peer&&!approvalPeerConnections.has(String(conn.peer)))roomMembers.delete(id);broadcastRoomState();updateParticipantCount()}
+  else if(!isHost&&conn.peer==='pli-'+roomCode&&!intentionalHangup&&!approvalRefusedPending&&!waitingForApproval)handleHostLost('canal hôte fermé');
+ });
+ conn.on('error',e=>console.warn('Data mesh',e));
+};
+const connectToHostCentralBase=connectToHost;
+connectToHost=function(hostId){approvalRequestSettled=false;approvalRequestSent=false;clearTimeout(joinTimer);waitingForApproval=true;setWaitingApproval(true);const conn=peer.connect(hostId,{reliable:true});setupData(conn);joinTimer=setTimeout(()=>{if(waitingForApproval&&!intentionalHangup)$('remoteLabel').textContent=tr('approvalTimeout')},20000)};
+
+// Éclaircissement adaptatif: luminance mesurée à petite taille, calcul pixel manuel,
+// hystérésis + rampe temporelle et minuterie indépendante de requestAnimationFrame.
+let adaptiveVideoEnabled=true;
+try{adaptiveVideoEnabled=localStorage.getItem('pliAdaptiveBrightness')!=='false'}catch(_){}
+let adaptiveOutputTimer=0,adaptiveTargetBright=1,adaptiveCurrentBright=1,adaptiveDark=false;
+function videoLuminance(pixels){let sum=0,n=0;for(let i=0;i<pixels.length;i+=4){sum+=.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2];n++}return n?sum/n:0}
+function videoSenderList(){const out=new Set();const calls=[...meshCalls.values()];if(currentCall)calls.push(currentCall);for(const call of calls){const pc=call?.peerConnection;if(!pc)continue;const trans=pc.getTransceivers?.()||[];for(const t of trans){const kind=t.sender?.track?.kind||t.receiver?.track?.kind||t.mid&&t.sender?.track?.kind;if(kind==='video'&&t.sender)out.add(t.sender)}for(const s of pc.getSenders?.()||[])if(s.track?.kind==='video')out.add(s)}return [...out]}
+async function passReplaceAllVideoSenders(track){for(const sender of videoSenderList())try{await sender.replaceTrack(track||null)}catch(e){console.warn('replaceTrack vidéo',e)}}
+function adaptivePixelTransform(image,gain=1,gamma=1){const d=image.data;if(gain===1&&gamma===1)return image;for(let i=0;i<d.length;i+=4){for(let c=0;c<3;c++){const x=d[i+c]/255;d[i+c]=Math.min(255,Math.round(255*Math.pow(Math.min(1,x*gain),gamma)))}}return image}
+async function passStopAdaptiveVideo(){
+ if(adaptiveOutputTimer){clearInterval(adaptiveOutputTimer);adaptiveOutputTimer=0}if(adaptiveVideoFrame){cancelAnimationFrame(adaptiveVideoFrame);adaptiveVideoFrame=0}
+ const input=adaptiveVideoInput,output=adaptiveVideoTrack;
+ try{await passReplaceAllVideoSenders(input)}catch(_){}
+ try{adaptiveVideoElement?.pause();adaptiveVideoElement.srcObject=null}catch(_){}
+ if(output){localStream?.removeTrack(output);output.stop()}if(input&&input.readyState!=='ended'&&localStream&&!localStream.getTracks().includes(input))localStream.addTrack(input);
+ adaptiveVideoTrack=null;adaptiveVideoStream=null;adaptiveVideoCanvas=null;adaptiveVideoContext=null;adaptiveVideoElement=null;adaptiveVideoInput=null;adaptiveDark=false;adaptiveCurrentBright=1;adaptiveTargetBright=1;
+ if($('local')&&localStream)$('local').srcObject=localStream;
+}
+async function passStartAdaptiveVideo(){
+ if(!adaptiveVideoEnabled||adaptiveVideoTrack||!localStream||!HTMLCanvasElement.prototype.captureStream||isScreenSharing)return;
+ const input=localStream.getVideoTracks().find(t=>t!==placeholderVideoTrack&&!t._pliPlaceholder&&!t._pliAdaptive);
+ if(!input||input.readyState==='ended')return;
+ let stream=null;
+ try{
+  const settings=input.getSettings?.()||{},canvas=document.createElement('canvas');canvas.width=Math.min(640,settings.width||640);canvas.height=Math.min(480,settings.height||480);
+  const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx)throw Error('Canvas 2D indisponible');
+  const sample=document.createElement('canvas');sample.width=80;sample.height=60;const sampleCtx=sample.getContext('2d',{willReadFrequently:true});if(!sampleCtx)throw Error('Mesure luminance indisponible');
+  const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([input]);await video.play();
+  stream=canvas.captureStream(24);const output=stream.getVideoTracks()[0];if(!output)throw Error('captureStream sans piste vidéo');output._pliAdaptive=true;
+  adaptiveVideoInput=input;adaptiveVideoElement=video;adaptiveVideoCanvas=canvas;adaptiveVideoContext=ctx;adaptiveVideoStream=stream;adaptiveVideoTrack=output;adaptiveDark=false;adaptiveCurrentBright=adaptiveTargetBright=1;
+  localStream.removeTrack(input);localStream.addTrack(output);
+  const render=()=>{if(!adaptiveVideoTrack||video.readyState<2)return;try{
+   sampleCtx.drawImage(video,0,0,80,60);const luminance=videoLuminance(sampleCtx.getImageData(0,0,80,60).data);
+   if(!adaptiveDark&&luminance<82)adaptiveDark=true;else if(adaptiveDark&&luminance>118)adaptiveDark=false;
+   adaptiveTargetBright=adaptiveDark?1.75:1;
+   adaptiveCurrentBright+=(adaptiveTargetBright-adaptiveCurrentBright)*.12;
+   const gamma=adaptiveDark ? .76 : 1,gain=adaptiveCurrentBright;
+   ctx.drawImage(video,0,0,canvas.width,canvas.height);
+   if(adaptiveDark&&gain>1.01){const frame=ctx.getImageData(0,0,canvas.width,canvas.height);ctx.putImageData(adaptivePixelTransform(frame,gain,gamma),0,0)}
+  }catch(e){console.warn('Traitement luminosité',e);void passStopAdaptiveVideo()}};
+  adaptiveOutputTimer=setInterval(render,55);render();await passReplaceAllVideoSenders(output);if($('local'))$('local').srcObject=localStream;
+ }catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());try{await passReplaceAllVideoSenders(input)}catch(_){};if(localStream&&!localStream.getTracks().includes(input)&&input.readyState!=='ended')localStream.addTrack(input);adaptiveVideoTrack=null;adaptiveVideoInput=null;adaptiveVideoStream=null;adaptiveVideoCanvas=null;adaptiveVideoContext=null;adaptiveVideoElement=null;console.warn('Luminosité adaptative indisponible, piste caméra conservée',e)}
+}
+function passEnsureAdaptiveVideo(){if(adaptiveVideoEnabled&&isCamOn&&!isScreenSharing&&localStream?.getVideoTracks().some(t=>t!==placeholderVideoTrack&&!t._pliPlaceholder&&!t._pliAdaptive))passStartAdaptiveVideo().catch(e=>console.warn(e))}
+function passRenderAdaptiveSetting(){const c=$('settingsContent');if(!c||activeSettingsTab!=='video'||c.querySelector('#prefAdaptiveBrightness'))return;const label=document.createElement('label');label.innerHTML='<input type="checkbox" id="prefAdaptiveBrightness"> <span>Éclaircir automatiquement la vidéo en pièce sombre</span>';c.append(label);const input=label.querySelector('input');input.checked=adaptiveVideoEnabled;input.onchange=()=>{adaptiveVideoEnabled=input.checked;try{localStorage.setItem('pliAdaptiveBrightness',String(adaptiveVideoEnabled))}catch(_){};if(adaptiveVideoEnabled)passEnsureAdaptiveVideo();else stopAdaptiveVideo()}}
+replaceAllVideoSenders=passReplaceAllVideoSenders;stopAdaptiveVideo=passStopAdaptiveVideo;startAdaptiveVideo=passStartAdaptiveVideo;ensureAdaptiveVideo=passEnsureAdaptiveVideo;
+const renderAdaptiveSettingsBase=renderSettings;renderSettings=function(){renderAdaptiveSettingsBase();passRenderAdaptiveSetting()};
+const startPeerEnsureAdaptiveBase=startPeer;startPeer=function(){passEnsureAdaptiveVideo();return startPeerEnsureAdaptiveBase.apply(this,arguments)};
+const toggleCamEnsureAdaptiveBase=toggleCam;toggleCam=async function(){const r=await toggleCamEnsureAdaptiveBase.apply(this,arguments);if(isCamOn)passEnsureAdaptiveVideo();else if(adaptiveVideoTrack)await passStopAdaptiveVideo();return r};
+const changeDeviceEnsureAdaptiveBase=changeDevice;changeDevice=async function(kind,id){const active=adaptiveVideoEnabled&&kind==='videoinput';if(active&&adaptiveVideoTrack)await passStopAdaptiveVideo();const r=await changeDeviceEnsureAdaptiveBase.apply(this,arguments);if(active&&isCamOn)passEnsureAdaptiveVideo();return r};
+const qcApplyAdaptiveBase=qcApply;qcApply=async function(pc){const r=await qcApplyAdaptiveBase(pc);if(adaptiveVideoTrack)await passReplaceAllVideoSenders(adaptiveVideoTrack);return r};
+const startScreenAdaptiveBase=startScreenShare;startScreenShare=async function(){if(adaptiveVideoTrack)await passStopAdaptiveVideo();const r=await startScreenAdaptiveBase.apply(this,arguments);return r};
+const stopScreenAdaptiveBase=stopScreenShare;stopScreenShare=async function(){const r=await stopScreenAdaptiveBase.apply(this,arguments);if(adaptiveVideoEnabled)passEnsureAdaptiveVideo();return r};
+const hangupAdaptiveFinalBase=hangup;hangup=function(){try{return hangupAdaptiveFinalBase.apply(this,arguments)}finally{if(adaptiveOutputTimer)clearInterval(adaptiveOutputTimer);adaptiveOutputTimer=0}};
