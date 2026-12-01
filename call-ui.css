@@ -194,3 +194,21 @@
 #stage>.self-screen-tile video{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important}
 @media(max-width:780px){#stage>.self-screen-tile{left:10px!important;bottom:150px!important;width:min(42vw,250px)!important;min-width:120px!important}}
 @media(max-width:460px){#stage>.self-screen-tile{left:8px!important;bottom:142px!important;width:min(40vw,180px)!important;min-width:105px!important}}
+
+/* File d’attente intégrée au panneau Participants. */
+#approvalQueue,.approval-queue,#waitingApproval,.approval-wait{display:none!important}
+.approval-count{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;margin-left:5px;padding:0 5px;border-radius:999px;background:#dd7847;color:#fff;font-size:11px;font-style:normal;font-weight:800;line-height:1;box-shadow:0 0 0 2px rgba(14,15,26,.85)}
+.approval-count.hidden{display:none!important}
+.pending-list{padding:11px 12px 9px;border-bottom:1px solid #394354;background:linear-gradient(120deg,rgba(216,116,66,.12),rgba(31,43,56,.28))}
+.pending-list.hidden,.pending-list[hidden]{display:none!important}
+.pending-list h3{margin:0 0 8px;color:#f1bd91;font-size:12px;font-weight:750;letter-spacing:.025em}
+.pending-person{display:flex;align-items:center;gap:9px;min-width:0;padding:8px 0;border-top:1px solid rgba(255,255,255,.075)}
+.pending-person:first-of-type{border-top:0}
+.pending-person .av{flex:0 0 30px;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:#30445a;color:#d9efff;font-weight:750}
+.pending-name{flex:1;min-width:40px;overflow-wrap:anywhere;color:#f4f5f7;font-size:13px}
+.pending-actions{display:flex;gap:5px;flex:0 0 auto}
+.pending-actions button{border:1px solid transparent;border-radius:8px;padding:7px 9px;color:#fff;font-size:11px;font-weight:700;cursor:pointer;transition:filter .14s,transform .14s}
+.pending-actions button:hover{filter:brightness(1.15);transform:translateY(-1px)}
+.pending-accept{background:#23775e;border-color:#53ae8d!important}.pending-reject{background:#683941;border-color:#9c6068!important}
+.join-request-toast{border:1px solid rgba(231,151,98,.45)!important;color:#fff!important;text-align:left;cursor:pointer;box-shadow:0 12px 35px #0007}
+@media(max-width:460px){.pending-person{flex-wrap:wrap}.pending-name{font-size:12px}.pending-actions{margin-left:39px}.pending-actions button{padding:7px 8px}}
