@@ -19,7 +19,7 @@ const _enterCall = enterCall;
 enterCall = function () {
   const nm = $('callName').value.trim();
   const base = (roomCode || '').split('-')[0];
-  roomCode = base + (slug(nm) ? '-' + slug(nm) : '');   // ex : AB12CD-soiree-jeux
+  roomCode = base;   // l'ID de salle ne dépend QUE du code ; le nom de l'appel n'est qu'un titre
   const p = _enterCall.apply(this, arguments);
   if ($('call').classList.contains('active')) {
     callName = nm;
