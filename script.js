@@ -143,7 +143,7 @@ async function enterCall() {
   }
   try { localStorage.setItem('pliPseudo', name); } catch (e) {}
   myName = name;
-  if (!localMemberId) { try { localMemberId = localStorage.getItem('pliMemberId'); } catch (_) {} if (!localMemberId) { localMemberId = (crypto.randomUUID ? crypto.randomUUID() : 'm-' + Math.random().toString(36).slice(2) + Date.now().toString(36)); try { localStorage.setItem('pliMemberId',localMemberId); } catch (_) {} } }
+  if (!localMemberId) { try { localMemberId = sessionStorage.getItem('pliMemberId'); } catch (_) {} if (!localMemberId) { localMemberId = (crypto.randomUUID ? crypto.randomUUID() : 'm-' + Math.random().toString(36).slice(2) + Date.now().toString(36)); try { sessionStorage.setItem('pliMemberId',localMemberId); } catch (_) {} } }
   registerLocalMember();
   $('selfLabel').textContent = name;
   $('selfAvatar').textContent = name[0];
