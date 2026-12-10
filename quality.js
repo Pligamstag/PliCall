@@ -249,7 +249,7 @@ handleData = function (d) {
 toggleDataSaver = function () {
   qc.saver = !qc.saver;
   qc.max = qc.saver ? 1 : 7;
-  $('dsLabel').textContent = 'Économie maximale : ' + (qc.saver ? 'ON' : 'OFF');
+  if ($('dsLabel')) $('dsLabel').textContent = 'Économie maximale : ' + (qc.saver ? 'ON' : 'OFF');
   $('menu').classList.remove('show');
   if (qc.level > qc.max) { qcSet(qc.max, 'économie maximale'); qc.hold = Date.now() + 3000; }
   updateNetBadge();
@@ -267,7 +267,7 @@ hangup = function () {
 };
 
 window.addEventListener('DOMContentLoaded', () => {
-  $('dsLabel').textContent = 'Économie maximale : OFF';
+  if ($('dsLabel')) $('dsLabel').textContent = 'Économie maximale : OFF';
   const h = document.querySelector('.quality-hint');
   if (h) h.innerHTML = '<b>Qualité adaptative</b><br><span class="muted">L\'audio passe toujours en premier ; la vidéo s\'ajuste en direct selon votre réseau.</span>';
 });
