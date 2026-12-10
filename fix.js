@@ -37,3 +37,60 @@
     return r;
   };
 })();
+
+/* ============ Panneau de diagnostic (bouton 🐞 en bas à gauche) ============ */
+(function () {
+  const DEBUG_ALWAYS = true;   // passe à false pour ne l'afficher qu'avec ?debug=1 ou Ctrl+Alt+D
+  // Journalise ce qui compte pour la connexion
+  const _sd = setupData;
+  setupData = function (conn) {
+    if (conn) {
+      dbg('Canal ' + (isHost ? 'entrant de ' : 'sortant vers ') + conn.peer);
+      const hook = () => {                       // erreurs STUN/TURN : 701 = serveur injoignable, 401 = identifiants refusés
+        const pc = conn.peerConnection;
+        if (!pc || pc._pliHooked) return;
+        pc._pliHooked = true;
+        pc.addEventListener('icecandidateerror', e => dbg('ERREUR serveur ICE ' + (e.url || '?') + ' code ' + e.errorCode + ' ' + (e.errorText || '')));
+        pc.addEventListener('icecandidate', e => { if (e.candidate) dbg('candidat ' + e.candidate.type + ' ' + (e.candidate.protocol || '')); });
+        pc.addEventListener('iceconnectionstatechange', () => dbg('ICE canal : ' + pc.iceConnectionState));
+      };
+      hook(); setTimeout(hook, 30); setTimeout(hook, 300); setTimeout(hook, 1200);
+      conn.on('open', () => dbg('Canal OUVERT avec ' + conn.peer));
+      conn.on('close', () => dbg('Canal fermé avec ' + conn.peer));
+      conn.on('error', e => dbg('Erreur canal : ' + (e && (e.type || e.message) || e)));
+    }
+    return _sd.apply(this, arguments);
+  };
+  const _hrd = handleRoomData;
+  handleRoomData = function (d, conn) {
+    if (d && ['join-request', 'join-approved', 'join-refused'].includes(d.type))
+      dbg('Reçu : ' + d.type + ' de ' + (conn && conn.peer));
+    return _hrd.apply(this, arguments);
+  };
+
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;font:12px/1.4 monospace;max-width:min(92vw,560px)';
+  box.innerHTML = '<button id="dbgBtn" style="padding:6px 10px;border-radius:999px;opacity:.7">🐞</button>' +
+    '<div id="dbgPanel" style="display:none;margin-top:6px;background:#05060f;color:#cfe;border:1px solid #445;border-radius:10px;padding:8px;max-height:45vh;overflow:auto;white-space:pre-wrap;word-break:break-word"></div>';
+  const show = () => document.body.appendChild(box);
+  if (document.body) show(); else addEventListener('DOMContentLoaded', show);
+  const btn = box.querySelector('#dbgBtn'), pan = box.querySelector('#dbgPanel');
+  const wanted = DEBUG_ALWAYS || /[?&]debug=1/.test(location.search);
+  box.style.display = wanted ? '' : 'none';
+  const toggle = () => { pan.style.display = pan.style.display === 'none' ? 'block' : 'none'; render(); };
+  btn.onclick = toggle;
+  addEventListener('keydown', e => { if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'd') { box.style.display = ''; toggle(); } });
+  function render() {
+    if (pan.style.display === 'none') return;
+    let pend = 0; try { pend = pendingApprovals.size; } catch (_) {}
+    const st = [
+      'rôle=' + (isHost ? 'HÔTE' : 'invité'), 'salle=pli-' + roomCode, 'peer=' + (peer && peer.id || '—'),
+      'relais=' + usingRelay, 'attente-approbation=' + (typeof waitingForApproval !== 'undefined' && waitingForApproval),
+      'canal=' + (dataConn ? (dataConn.open ? 'ouvert' : 'fermé/en cours') : 'aucun'),
+      'demandes-en-attente=' + pend, 'membre=' + String(localMemberId).slice(0, 8)
+    ].join(' | ');
+    pan.textContent = st + '\n' + '—'.repeat(20) + '\n' + dbgLines.slice(-40).join('\n');
+    pan.scrollTop = pan.scrollHeight;
+  }
+  setInterval(render, 1000);
+})();
