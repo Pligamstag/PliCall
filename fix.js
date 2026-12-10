@@ -20,3 +20,20 @@
   const _redial = redial;
   redial = function () { guard(); return _redial.apply(this, arguments); };
 })();
+
+// Réseaux restrictifs (lycée, entreprise…) : si le canal vers l'hôte ne s'ouvre pas en 8 s,
+// l'invité bascule automatiquement sur le relais TURN (port 443 / TLS), comme avant l'ajout de l'approbation.
+(function () {
+  const _connect = connectToHost;
+  connectToHost = function (hostId) {
+    const r = _connect.apply(this, arguments);
+    const mine = peer;
+    setTimeout(() => {
+      if (isHost || intentionalHangup || peer !== mine) return;
+      if (dataConn && dataConn.open) return;           // canal ouvert : on attend simplement l'approbation de l'hôte
+      if (!usingRelay) { dbg('Canal vers l\'hôte non ouvert après 8 s : bascule relais'); retryWithRelay(); }
+      else { $('remoteLabel').textContent = 'Connexion impossible sur ce réseau. Essaie en 4G / partage de connexion.'; }
+    }, usingRelay ? 20000 : 8000);
+    return r;
+  };
+})();
