@@ -1,0 +1,65 @@
+/* Pli Call — mise en page style Meet / Jitsi (chargé APRÈS style.css) */
+#call{position:relative}
+#stage{position:absolute;inset:0;display:block;padding:0;gap:0;background:#000;z-index:0}
+
+/* Grande vidéo de l'autre personne */
+#remoteTile{position:absolute;inset:0;border:0;border-radius:0;background:#000}
+#remoteTile video{object-fit:contain}
+#remoteTile .label{left:16px;bottom:16px}
+
+/* Barre du haut : pastille nom + chrono */
+#topbar{position:absolute;top:0;left:0;right:0;z-index:20;border:0;padding:12px 16px;
+  background:linear-gradient(rgba(5,5,15,.7),transparent);pointer-events:none;
+  transition:opacity .3s,transform .3s}
+#topbar > *{pointer-events:auto}
+.topbar-left{gap:10px;padding:6px 8px;border-radius:14px;background:rgba(22,23,40,.88);
+  border:1px solid var(--line);backdrop-filter:blur(8px)}
+.topbar-left .logo{width:28px;height:28px}
+#callTimer{margin-left:6px;padding:5px 10px;border-radius:9px;background:#0a0b14;
+  font-size:13px;font-variant-numeric:tabular-nums}
+#clock{display:none}
+
+/* Barre de contrôles flottante, centrée */
+#bar{position:absolute;z-index:20;left:0;right:0;bottom:16px;margin:auto;width:fit-content;
+  max-width:calc(100% - 24px);padding:8px 10px;border:1px solid var(--line);border-radius:22px;
+  background:rgba(22,23,40,.9);backdrop-filter:blur(10px);transition:opacity .3s,transform .3s}
+#emojiPanel,#menu{bottom:calc(100% + 10px);right:0}
+
+/* Masquage automatique : on bouge la souris pour tout revoir */
+#call.idle #topbar{opacity:0;transform:translateY(-100%);pointer-events:none}
+#call.idle #bar{opacity:0;transform:translateY(150%);pointer-events:none}
+#call.idle{cursor:none}
+
+/* Ma vignette : déplaçable, 3 tailles, masquable */
+#selfTile{--sw:220px;position:absolute;z-index:10;right:16px;bottom:96px;left:auto;top:auto;
+  width:var(--sw);min-width:0;max-width:none;aspect-ratio:4/3;border-radius:14px;
+  box-shadow:var(--shadow);cursor:grab;touch-action:none;user-select:none;
+  transition:bottom .3s,width .2s}
+#selfTile.size-0{--sw:150px}
+#selfTile.size-2{--sw:320px}
+#selfTile.moved{transition:width .2s}
+#selfTile.dragging{cursor:grabbing;transition:none}
+#selfTile.gone{display:none}
+#selfTile .avatar{width:48px;height:48px;font-size:20px}
+#call.idle #selfTile:not(.moved){bottom:16px}
+
+.selfTools{position:absolute;top:6px;right:6px;z-index:4;display:flex;gap:4px;opacity:0;transition:opacity .2s}
+#selfTile:hover .selfTools,#selfTile:focus-within .selfTools{opacity:1}
+@media (hover:none){.selfTools{opacity:1}}
+.selfTools button{padding:5px;border-radius:50%;background:rgba(10,11,20,.7)}
+.selfTools svg{width:15px;height:15px}
+#selfShow{position:absolute;right:16px;bottom:96px;z-index:10;padding:8px 14px;font-size:13px;
+  background:rgba(22,23,40,.92);border:1px solid var(--line);transition:bottom .3s}
+#selfShow svg{width:16px;height:16px}
+#call.idle #selfShow{bottom:16px}
+
+/* Téléphone */
+@media (max-width:780px){
+  #selfTile{--sw:104px;aspect-ratio:3/4;right:10px;bottom:150px}
+  #selfTile.size-0{--sw:80px}
+  #selfTile.size-2{--sw:170px}
+  #selfShow{right:10px;bottom:150px}
+  #bar{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-width:none}
+  #topbar{padding:calc(8px + env(safe-area-inset-top)) 10px 8px}
+  #remoteTile .label{bottom:auto;top:64px}
+}
