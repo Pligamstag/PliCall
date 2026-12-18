@@ -2,8 +2,8 @@
   'use strict';
   const form = document.getElementById('reportForm');
   if (!form) return;
-  // Placeholder à remplacer par l'adresse de contact réellement surveillée.
-  const recipient = 'contact@example.com';
+  // Adresse de contact PliPli / PliPliCorp.
+  const recipient = 'pligamstag@gmail.com';
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const data = new FormData(form);
