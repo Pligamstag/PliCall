@@ -40,7 +40,7 @@
 
 /* ============ Panneau de diagnostic (bouton 🐞 en bas à gauche) ============ */
 (function () {
-  const DEBUG_ALWAYS = true;   // passe à false pour ne l'afficher qu'avec ?debug=1 ou Ctrl+Alt+D
+  const DEBUG_ALWAYS = false;   // passe à false pour ne l'afficher qu'avec ?debug=1 ou Ctrl+Alt+D
   // Journalise ce qui compte pour la connexion
   const _sd = setupData;
   setupData = function (conn) {
