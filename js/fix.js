@@ -32,7 +32,7 @@
       if (isHost || intentionalHangup || peer !== mine) return;
       if (dataConn && dataConn.open) return;           // canal ouvert : on attend simplement l'approbation de l'hôte
       if (!usingRelay) { dbg('Canal vers l\'hôte non ouvert après 8 s : bascule relais'); retryWithRelay(); }
-      else { $('remoteLabel').textContent = 'Connexion impossible sur ce réseau. Essaie en 4G / partage de connexion.'; }
+      else { $('remoteLabel').textContent = 'Connexion impossible sur ce réseau. Essayez en 4G / partage de connexion.'; }
     }, usingRelay ? 20000 : 8000);
     return r;
   };

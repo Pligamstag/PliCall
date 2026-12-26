@@ -27,6 +27,8 @@ let localStream = null;
 let placeholderVideoTrack = null; // piste de réservation pour permettre replaceTrack sans renégociation PeerJS
 let screenStream = null;
 let roomCode = null;
+let createdRoomCode = null; // dernier code créé ici, conservé après un échec pour pouvoir réessayer
+let lastJoinCode = null;
 let isMicOn = true;
 let isCamOn = true;
 let isScreenSharing = false;
@@ -97,12 +99,33 @@ function togglePreviewMic() {
 // ============================================================
 // 2. CRÉATION / REJOINTE
 // ============================================================
+// Format accepté avant toute demande caméra/micro : 6 lettres/chiffres,
+// espaces et tirets tolérés à la saisie (ex. « ab1 2cd »).
+function normalizeRoomCode(value) {
+  return String(value || '').toUpperCase().replace(/[\s-]+/g, '');
+}
+function isValidRoomCode(code) {
+  return /^[A-Z0-9]{6}$/.test(code || '');
+}
+function showCodeError() {
+  const input = $('code');
+  if (input) { input.focus(); input.select(); }
+  alert('Code invalide : saisissez les 6 caractères du code de la réunion (lettres et chiffres uniquement).');
+}
+
 function createRoom() {
   const name = $('name').value.trim();
-  if (!name) return alert('Renseigne un pseudo.');
+  if (!name) { $('name').focus(); return alert('Veuillez saisir un pseudo.'); }
+  const existing = normalizeRoomCode(createdRoomCode || $('code_out').textContent);
+  if (isValidRoomCode(existing) && !$('inviteBox').classList.contains('hidden')) {
+    const ok = confirm('Un code a déjà été créé : ' + existing + '.\n\nGénérer un nouveau code ? L’ancien lien d’invitation ne permettra plus de rejoindre cette réunion.');
+    if (!ok) return;
+  }
   roomCode = generateCode();
+  createdRoomCode = roomCode;
   isHost = true;
   $('code_out').textContent = roomCode;
+  $('code').value = roomCode;
   $('inviteBox').classList.remove('hidden');
 }
 
@@ -114,18 +137,20 @@ function copyCode() {
   const code = roomCode || $('code_out').textContent;
   navigator.clipboard.writeText(code)
     .then(() => alert('Code copié : ' + code))
-    .catch(() => alert('Copie impossible'));
+    .catch(() => alert('Copie impossible. Vous pouvez copier le code manuellement.'));
 }
 
 function joinRoom() {
   const name = $('name').value.trim();
   if (!name) {
     $('name').focus();
-    return alert('Renseigne ton pseudo avant de rejoindre.');
+    return alert('Veuillez saisir votre pseudo avant de rejoindre.');
   }
-  const code = $('code').value.trim().toUpperCase();
-  if (!code) return alert('Renseigne un code.');
+  const code = normalizeRoomCode($('code').value);
+  if (!isValidRoomCode(code)) return showCodeError();
+  $('code').value = code;
   roomCode = code;
+  lastJoinCode = code;
   isHost = false;
   enterCall();
 }
@@ -139,8 +164,11 @@ async function enterCall() {
   const name = $('name').value.trim();
   if (!name) {
     $('name').focus();
-    return alert('Renseigne un pseudo.');
+    return alert('Veuillez saisir un pseudo.');
   }
+  roomCode = normalizeRoomCode(roomCode);
+  if (!isValidRoomCode(roomCode)) return showCodeError();
+  if (isHost) createdRoomCode = roomCode; else lastJoinCode = roomCode;
   try { localStorage.setItem('pliPseudo', name); } catch (e) {}
   myName = name;
   if (!localMemberId) { try { localMemberId = sessionStorage.getItem('pliMemberId'); } catch (_) {} if (!localMemberId) { localMemberId = (crypto.randomUUID ? crypto.randomUUID() : 'm-' + Math.random().toString(36).slice(2) + Date.now().toString(36)); try { sessionStorage.setItem('pliMemberId',localMemberId); } catch (_) {} } }
@@ -151,7 +179,7 @@ async function enterCall() {
 
   // Récupérer qualité choisie à l'accueil
   const q = $('quality') ? $('quality').value : 'low';
-  quality = q;
+  quality = ($('audioOnly') && $('audioOnly').checked) ? 'audio' : q;
 
   // Stopper l'aperçu
   if (window._previewStream) {
@@ -258,7 +286,7 @@ function showDiag() {
     document.body.appendChild(p);
     document.body.appendChild(close);
   }
-  p.textContent = summary + (dbgLines.length ? dbgLines.join('\n') : '(rien d\'enregistré pour l\'instant : essaie de rejoindre une réunion d\'abord)');
+  p.textContent = summary + (dbgLines.length ? dbgLines.join('\n') : '(rien d\'enregistré pour l\'instant : essayez de rejoindre une réunion d\'abord)');
   p.style.display = 'block';
   p._close.style.display = 'inline-flex';
 }
@@ -289,7 +317,7 @@ function startPeer(relayOnly, peerIdRetry = 0) {
   };
   const hostId = 'pli-' + roomCode;
   if (typeof Peer === 'undefined') {
-    alert('Impossible de charger le service d\'appel (PeerJS). Vérifie ta connexion internet et recharge la page.');
+    alert('Impossible de charger le service d\'appel (PeerJS). Vérifiez votre connexion internet et rechargez la page.');
     hangup();
     return;
   }
@@ -299,7 +327,7 @@ function startPeer(relayOnly, peerIdRetry = 0) {
   openTimer = setTimeout(() => {
     if (!peerOpened && peer) {
       dbg('Serveur de mise en relation injoignable (15 s)');
-      alert('Impossible de joindre le serveur de connexion (réseau qui le bloque ?).\nEssaie avec un autre réseau (4G, partage de connexion).');
+      alert('Impossible de joindre le serveur de connexion (réseau qui le bloque ?).\nEssayez avec un autre réseau (4G, partage de connexion).');
       hangup();
     }
   }, 15000);
@@ -349,7 +377,7 @@ function startPeer(relayOnly, peerIdRetry = 0) {
         setTimeout(() => { if (isHost && !intentionalHangup) startPeer(relayOnly, peerIdRetry + 1); }, 700 + peerIdRetry * 450);
       } else if (isHost && isPromotingHost) {
         dbg('Échec de reprise de l’ID de salle après 9 tentatives');
-        $('remoteLabel').textContent = 'Reprise de la salle impossible. Réessaie de rejoindre.';
+        $('remoteLabel').textContent = 'Reprise de la salle impossible. Réessayez de rejoindre.';
       } else { alert('Ce code de réunion est déjà utilisé.'); hangup(); }
     } else if (err.type === 'peer-unavailable') {
       if (!isHost && migrationInProgress && !intentionalHangup) {
@@ -357,10 +385,10 @@ function startPeer(relayOnly, peerIdRetry = 0) {
         dbg('Nouvel hôte momentanément indisponible (' + hostRetryCount + '), nouvelle tentative');
         clearTimeout(joinTimer);
         joinTimer = setTimeout(() => { if (migrationInProgress && peer && !peer.destroyed) connectToHost(hostId); }, Math.min(3000, 500 + hostRetryCount * 350));
-      } else { alert("Réunion introuvable. Vérifie le code, et que l’hôte a bien cliqué sur « Rejoindre ». "); hangup(); }
+      } else { alert("Réunion introuvable. Vérifiez le code, et que l’hôte a bien cliqué sur « Rejoindre ». "); hangup(); }
     } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'socket-closed') {
       if (!peerOpened) {
-        alert('Le serveur de connexion ne répond pas. Réessaie dans un instant.');
+        alert('Le serveur de connexion ne répond pas. Réessayez dans un instant.');
         hangup();
       } else {
         $('remoteLabel').textContent = 'Problème de connexion au serveur…';
@@ -374,12 +402,12 @@ function startPeer(relayOnly, peerIdRetry = 0) {
 // Messages compréhensibles pour les erreurs de capture audio/vidéo.
 function mediaErrorMessage(e) {
   const n = e && e.name;
-  if (n === 'NotAllowedError' || n === 'PermissionDeniedError') return 'Permission caméra/micro refusée. Autorise la caméra dans les réglages du navigateur et réessaie.';
-  if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'Caméra ou micro introuvable. Vérifie le branchement et le périphérique sélectionné.';
-  if (n === 'NotReadableError' || n === 'TrackStartError') return 'Caméra indisponible ou utilisée par une autre application. Ferme les autres applications qui l’utilisent puis réessaie.';
-  if (n === 'OverconstrainedError' || n === 'ConstraintNotSatisfiedError') return 'La caméra ne prend pas en charge les réglages demandés. Réessaie ou choisis une autre caméra.';
-  if (n === 'SecurityError' || n === 'TypeError') return 'Accès caméra impossible : ouvre cette page en HTTPS et vérifie les autorisations du site.';
-  return (e && e.message) ? 'Accès caméra impossible : ' + e.message : 'Accès caméra impossible. Vérifie les autorisations et le périphérique.';
+  if (n === 'NotAllowedError' || n === 'PermissionDeniedError') return 'Permission caméra/micro refusée. Autorisez la caméra dans les réglages du navigateur et réessayez.';
+  if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'Caméra ou micro introuvable. Vérifiez le branchement et le périphérique sélectionné.';
+  if (n === 'NotReadableError' || n === 'TrackStartError') return 'Caméra indisponible ou utilisée par une autre application. Fermez les autres applications qui l’utilisent puis réessayez.';
+  if (n === 'OverconstrainedError' || n === 'ConstraintNotSatisfiedError') return 'La caméra ne prend pas en charge les réglages demandés. Réessayez ou choisissez une autre caméra.';
+  if (n === 'SecurityError' || n === 'TypeError') return 'Accès caméra impossible : ouvrez cette page en HTTPS et vérifiez les autorisations du site.';
+  return (e && e.message) ? 'Accès caméra impossible : ' + e.message : 'Accès caméra impossible. Vérifiez les autorisations et le périphérique.';
 }
 
 function showMediaToast(message) {
@@ -444,7 +472,7 @@ function redial() {
   if (isHost || !peer || peer.destroyed || !localStream) return;
   if (redials >= 3) {
     dbg('Reconnexion impossible après 3 essais');
-    $('remoteLabel').textContent = 'Connexion impossible. Quitte et rejoins à nouveau.';
+    $('remoteLabel').textContent = 'Connexion impossible. Quittez puis rejoignez à nouveau.';
     return;
   }
   redials++;
@@ -467,7 +495,7 @@ function connectToHost(hostId) {
   joinTimer = setTimeout(() => {
     if ($('remote').srcObject) return;
     if (!usingRelay) retryWithRelay();
-    else $('remoteLabel').textContent = 'Pas de réponse. Vérifie le code et que l\'hôte est bien dans l\'appel.';
+    else $('remoteLabel').textContent = 'Pas de réponse. Vérifiez le code et que l\'hôte est bien dans l\'appel.';
   }, usingRelay ? 20000 : 10000);
   dbg('Appel de l\'hôte ' + hostId);
   setupData(peer.connect(hostId, { reliable: true }));
@@ -719,7 +747,7 @@ async function toggleCam() {
     const sender = pc && pc.getSenders().find(s => s.track && s.track.kind === 'video');
     if (currentCall && !sender) {
       newTrack.stop();
-      throw new Error('La connexion ne possède pas de piste vidéo négociée. Quitte puis rejoins l’appel et réessaie.');
+      throw new Error('La connexion ne possède pas de piste vidéo négociée. Quittez puis rejoignez l’appel et réessayez.');
     }
     if (sender) await sender.replaceTrack(newTrack);
     if (placeholderVideoTrack) {
@@ -931,7 +959,7 @@ function toggleDataSaver() {
 
 // ---- Partage d'écran ----
 async function toggleScreen() {
-  if (!currentCall) return alert('Attends qu\'un participant rejoigne.');
+  if (!currentCall) return alert('Attendez qu\'un participant rejoigne.');
   if (!isScreenSharing) {
     try {
       screenStream = await navigator.mediaDevices.getDisplayMedia({
@@ -1147,7 +1175,7 @@ async function switchDevice(kind) {
     const list = devices.filter(d => d.kind === kind);
     if (!list.length) return alert('Aucun périphérique.');
     const choice = prompt(
-      'Choisis un périphérique :\n' +
+      'Choisissez un périphérique :\n' +
       list.map((d, i) => `${i + 1}. ${d.label || 'Sans nom'}`).join('\n')
     );
     const idx = parseInt(choice, 10) - 1;
@@ -1193,7 +1221,7 @@ let facing = 'user';
 async function flipCamera() {
   $('menu').classList.remove('show');
   if (!localStream || !localStream.getVideoTracks()[0]) {
-    return alert('Active d\'abord la caméra (mode audio uniquement).');
+    return alert('Activez d\'abord la caméra (mode audio uniquement).');
   }
   const next = facing === 'user' ? 'environment' : 'user';
   const p = QUALITY_PRESETS[quality] || QUALITY_PRESETS.low;
@@ -1243,6 +1271,8 @@ document.addEventListener('visibilitychange', () => {
 
 // ---- Quitter ----
 function hangup() {
+  const wasHost = isHost;
+  const endedRoomCode = normalizeRoomCode(roomCode);
   intentionalHangup = true;
   migrationInProgress = false;
   clearTimeout(joinTimer);
@@ -1290,7 +1320,19 @@ function hangup() {
   $('call').classList.remove('active');
   $('join').style.display = 'flex';
   $('chatLog').innerHTML = '';
-  $('inviteBox').classList.add('hidden');
+  // Conserver le code après un échec (média, réseau, réunion introuvable…)
+  // pour réessayer sans le retaper ni régénérer un lien déjà partagé.
+  if (wasHost && isValidRoomCode(createdRoomCode || endedRoomCode)) {
+    roomCode = createdRoomCode || endedRoomCode;
+    createdRoomCode = roomCode;
+    isHost = true;
+    $('code_out').textContent = roomCode;
+    $('code').value = roomCode;
+    $('inviteBox').classList.remove('hidden');
+  } else {
+    if (isValidRoomCode(lastJoinCode || endedRoomCode)) $('code').value = lastJoinCode || endedRoomCode;
+    $('inviteBox').classList.add('hidden');
+  }
   $('btnMic').classList.remove('off');
   $('btnCam').classList.remove('off');
   $('local').style.display = 'block';
@@ -1326,6 +1368,22 @@ window.addEventListener('DOMContentLoaded', () => {
     hide('btnPickCam');                          // sélecteur par prompt() peu adapté au tactile
     hide('btnPickMic');
   }
+  // Entrée dans le pseudo : créer si aucun code saisi, sinon rejoindre.
+  // Entrée dans le code : rejoindre directement.
+  const nameInput = $('name'), codeInput = $('code');
+  if (nameInput) nameInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    if (!$('inviteBox').classList.contains('hidden') && isValidRoomCode(createdRoomCode)) { roomCode = createdRoomCode; isHost = true; enterCall(); }
+    else if (normalizeRoomCode(codeInput && codeInput.value)) joinRoom();
+    else createRoom();
+  });
+  if (codeInput) codeInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    joinRoom();
+  });
+
   // L'aperçu caméra à l'accueil n'est plus lancé : il allumait la caméra
   // (et demandait l'autorisation) avant même de rejoindre un appel.
 });

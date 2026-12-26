@@ -46,10 +46,10 @@ function flashHint() {
 }
 function copyInviteLink() {
   $('menu').classList.remove('show');
-  navigator.clipboard.writeText(inviteLink()).then(flashHint).catch(() => prompt('Copie ce lien :', inviteLink()));
+  navigator.clipboard.writeText(inviteLink()).then(flashHint).catch(() => prompt('Copiez ce lien :', inviteLink()));
 }
 function copyCode() {
-  navigator.clipboard.writeText(inviteLink()).then(flashHint).catch(() => prompt('Copie ce lien :', inviteLink()));
+  navigator.clipboard.writeText(inviteLink()).then(flashHint).catch(() => prompt('Copiez ce lien :', inviteLink()));
 }
 
 /* ---------- Chrono de l'appel ---------- */
@@ -212,7 +212,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const q = new URLSearchParams(location.search);
   if (q.get('n')) $('callName').value = q.get('n');
   if (q.get('room')) {
-    $('code').value = q.get('room').toUpperCase().slice(0, 12);
+    $('code').value = (typeof normalizeRoomCode === 'function' ? normalizeRoomCode(q.get('room')) : q.get('room').toUpperCase()).slice(0, 6);
     ($('name').value ? $('code') : $('name')).focus();
   }
 });

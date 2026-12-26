@@ -7,7 +7,7 @@
 <meta name="description" content="Pli Call : visioconférence simple avec appel vidéo, partage d’écran, chat et invitations par lien.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 48 48%22%3E%3Crect width=%2248%22 height=%2248%22 rx=%2214%22 fill=%22%237c5cff%22/%3E%3Cpath d=%22M15 36V13h10a7.5 7.5 0 0 1 0 15h-5%22 fill=%22none%22 stroke=%22white%22 stroke-width=%224.5%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
 <title>Pli Call — Visioconférence légère</title>
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 <link rel="stylesheet" href="css/layout.css?v=3">
 <link rel="stylesheet" href="css/call-ui.css?v=6">
 </head>
@@ -64,7 +64,7 @@
         <div><h2>Rejoindre Pli Call</h2><p class="muted">Visioconférence légère</p></div></div>
 
       <label class="field"><span class="muted">Votre pseudo</span>
-        <input id="name" placeholder="Ex : Alex" autocomplete="off"></label>
+        <input id="name" placeholder="Ex : Alex" autocomplete="off" maxlength="40" enterkeyhint="next"></label>
 
       <button class="btn primary" onclick="createRoom()"><svg class="ic"><use href="#i-plus"/></svg> Créer une réunion</button>
 
@@ -81,10 +81,11 @@
       <div class="divider"><span>ou</span></div>
 
       <label class="field"><span class="muted">Code de la réunion</span>
-        <input id="code" placeholder="Ex : AB12CD" autocomplete="off"></label>
+        <input id="code" placeholder="Ex : AB12CD" autocomplete="off" maxlength="8" autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-describedby="codeHint"><span class="muted" id="codeHint">6 caractères : lettres et chiffres.</span></label>
       <button class="btn" onclick="joinRoom()"><svg class="ic"><use href="#i-link"/></svg> Rejoindre une réunion</button>
 
-      <div id="status" class="muted"></div>
+      <label class="audio-only"><input type="checkbox" id="audioOnly"> <span>Rejoindre sans caméra <span class="muted">(audio seul, caméra activable ensuite)</span></span></label>
+      <div id="status" class="muted" role="status" aria-live="polite"></div>
       <a href="#" class="muted center" onclick="showDiag(); return false;">Diagnostic de connexion</a>
       <div class="quality-hint"><b>Mode basse connexion activé</b><br><span class="muted">Audio prioritaire, vidéo allégée automatiquement.</span></div>
     </div>
@@ -191,11 +192,11 @@
 
 <script src="js/peerjs.min.js?v=7"></script>
 <script src="js/zip-core.js?v=2"></script>
-<script src="js/script.js?v=21"></script>
-<script src="js/extras.js?v=5"></script>
+<script src="js/script.js?v=22"></script>
+<script src="js/extras.js?v=6"></script>
   <script src="js/quality.js?v=7"></script>
 <script src="js/call-ui.js?v=8"></script>
-<script src="js/fix.js?v=5"></script>
+<script src="js/fix.js?v=6"></script>
 <script src="js/menu.js?v=1"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8607d2a720d14b038279025b2b5a82e5","spa":2}' crossorigin="anonymous"></script>
 </body>
