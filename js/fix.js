@@ -9,8 +9,14 @@
   handleHostLost = function (reason, signaled) {
     if (!signaled) {
       if (switching) { dbg('Migration ignorée (bascule/reconnexion en cours)'); return; }
-      // Un invité qui n'a encore jamais reçu l'autre personne n'a aucune salle à reprendre
-      if (!isHost && !$('remote').srcObject) { dbg('Migration ignorée (jamais connecté à l\'hôte)'); return; }
+      // Un invité qui n'a encore jamais reçu l'autre personne n'a aucune salle à reprendre.
+      // Architecture mesh : le flux hôte vit dans une tuile, pas forcément
+      // dans l'ancien élément #remote ; un membre hôte connu ou un flux
+      // mesh reçu prouve aussi la connexion réelle.
+      const connectedToHost = !!($('remote') && $('remote').srcObject) ||
+        (typeof meshStreams !== 'undefined' && meshStreams.size > 0) ||
+        [...roomMembers.values()].some(m => m.isHost && m.id !== localMemberId);
+      if (!isHost && !connectedToHost) { dbg('Migration ignorée (jamais connecté à l\'hôte)'); return; }
     }
     return _lost.apply(this, arguments);
   };

@@ -394,6 +394,11 @@ function startPeer(relayOnly, peerIdRetry = 0) {
         dbg('Nouvel hôte momentanément indisponible (' + hostRetryCount + '), nouvelle tentative');
         clearTimeout(joinTimer);
         joinTimer = setTimeout(() => { if (migrationInProgress && peer && !peer.destroyed) connectToHost(hostId); }, Math.min(3000, 500 + hostRetryCount * 350));
+      } else if (!isHost && [...roomMembers.values()].some(m => m.isHost && m.id !== localMemberId)) {
+        // Pair mesh disparu (onglet fermé, réseau coupé) : ce n'est
+        // pas la réunion qui est introuvable. La présence retire
+        // ce participant ; l'appel avec l'hôte continue.
+        dbg('Pair mesh indisponible, appel conservé');
       } else { hangup(); showJoinError('Réunion introuvable. Vérifiez le code, et que l’hôte a bien créé la réunion.'); }
     } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'socket-closed') {
       if (!peerOpened) {
