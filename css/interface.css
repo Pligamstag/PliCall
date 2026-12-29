@@ -299,3 +299,79 @@ button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{
 .presence-badge{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:8;background:#3a2a12e6;color:#ffd9a0;border:1px solid #e8a13a;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none}
 #peopleList .ban-action-visible{width:auto;padding:3px 8px;font-size:11px;font-weight:700}
 #peopleList .banned-row .participant-action{font-weight:700}
+
+/* ============================================================
+   Taille des tuiles (tile-layout.js, chargé en dernier)
+   Épinglage grande tuile + bande, aperçu local petit/moyen/grand.
+   ============================================================ */
+/* Bouton épingle sur chaque tuile */
+.tile-pin-btn{position:absolute;left:8px;top:8px;z-index:12;min-width:40px;min-height:40px;
+  padding:6px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.35);
+  background:rgba(8,9,18,.72);color:#fff;font-size:14px;font-weight:650;cursor:pointer;
+  opacity:.55;transition:opacity .15s}
+.tile:hover .tile-pin-btn,.tile:focus-within .tile-pin-btn,.tile-pin-btn:focus-visible{opacity:1}
+.tile-pin-btn.active{opacity:1;background:#176d55;border-color:#4dd6a1}
+@media(hover:none){.tile-pin-btn{opacity:.9}}
+#stage>.tile{cursor:pointer}
+#stage>.tile:focus-visible{outline:3px solid #8ab6ff;outline-offset:-3px}
+
+/* Bouton retour grille, évident, au-dessus de la barre */
+.tile-layout-return{position:absolute;z-index:80;left:50%;transform:translateX(-50%);
+  top:calc(70px + env(safe-area-inset-top));min-height:44px;padding:10px 18px;
+  border-radius:999px;border:1px solid var(--line);background:rgba(17,18,34,.95);
+  color:#fff;font-size:14.5px;font-weight:700;cursor:pointer;
+  box-shadow:0 12px 34px rgba(0,0,0,.5)}
+.tile-layout-return.hidden{display:none!important}
+@media(max-width:780px){.tile-layout-return{top:calc(62px + env(safe-area-inset-top))}}
+
+/* Grande tuile + bande (PC : bande à droite ; mobile : bande en bas) */
+#stage.stage-spotlight{display:grid!important;
+  grid-template-columns:minmax(0,1fr) minmax(200px,26vw)!important;
+  grid-template-rows:repeat(var(--strip-count,1),minmax(0,1fr))!important;
+  gap:10px;padding:calc(64px + env(safe-area-inset-top)) 12px
+    calc(100px + env(safe-area-inset-bottom))!important}
+#stage.stage-spotlight>.tile-pinned-main{grid-column:1!important;grid-row:1/-1!important;
+  position:relative!important;inset:auto!important;width:100%!important;height:100%!important;
+  max-width:none!important;min-width:0;min-height:0;aspect-ratio:auto!important;
+  border-radius:16px!important;transform:none!important;pointer-events:auto!important}
+#stage.stage-spotlight>.tile-strip{grid-column:2!important;
+  position:relative!important;inset:auto!important;width:100%!important;height:100%!important;
+  max-width:none!important;min-width:0;min-height:0;aspect-ratio:auto!important;
+  border-radius:14px!important;transform:none!important;pointer-events:auto!important}
+#stage.stage-spotlight>.tile-pinned-main video{object-fit:cover!important}
+#stage.stage-spotlight>.self-screen-tile.tile-pinned-main video{object-fit:contain!important}
+#stage.stage-spotlight>.tile-strip video{object-fit:cover!important}
+#stage.stage-spotlight>.tile .label{left:10px;bottom:10px}
+#stage.stage-spotlight>.tile .tile-status{right:10px;bottom:10px;top:auto}
+#stage.stage-spotlight>.tile-pinned-main{outline:3px solid #4dd6a1;outline-offset:-3px}
+@media(max-width:780px){
+  #stage.stage-spotlight{
+    grid-template-columns:repeat(var(--strip-count,1),minmax(118px,1fr))!important;
+    grid-template-rows:minmax(0,1fr) 118px!important;
+    gap:8px;padding:calc(58px + env(safe-area-inset-top)) 8px
+      calc(92px + env(safe-area-inset-bottom))!important;
+    overflow-x:auto;overflow-y:hidden}
+  #stage.stage-spotlight>.tile-pinned-main{grid-column:1/-1!important;grid-row:1!important}
+  #stage.stage-spotlight>.tile-strip{grid-column:auto!important;grid-row:2!important}
+  .tile-pin-btn{min-width:38px;min-height:38px;font-size:13px}
+}
+
+/* Aperçu local petit / moyen / grand — appel à deux (coin) */
+#stage.self-size-small>#selfTile{width:min(17vw,160px);max-width:min(24vw,160px)}
+#stage.self-size-medium>#selfTile{width:min(24vw,240px);max-width:min(32vw,240px)}
+#stage.self-size-large>#selfTile{width:min(34vw,340px);max-width:min(44vw,340px)}
+@media(max-width:780px){
+  #stage.self-size-small>#selfTile{width:min(26vw,96px);max-width:30vw}
+  #stage.self-size-medium>#selfTile{width:min(34vw,140px);max-width:42vw}
+  #stage.self-size-large>#selfTile{width:min(46vw,190px);max-width:54vw}
+}
+/* Aperçu local en grille et en bande : proportion de sa cellule */
+#stage.stage-grid.self-size-small>#selfTile,
+#stage.stage-spotlight.self-size-small>#selfTile.tile-strip{
+  width:70%!important;height:70%!important;justify-self:center;align-self:center}
+#stage.stage-grid.self-size-medium>#selfTile,
+#stage.stage-spotlight.self-size-medium>#selfTile.tile-strip{
+  width:86%!important;height:86%!important;justify-self:center;align-self:center}
+#stage.stage-grid.self-size-large>#selfTile,
+#stage.stage-spotlight.self-size-large>#selfTile.tile-strip{
+  width:100%!important;height:100%!important;justify-self:center;align-self:center}

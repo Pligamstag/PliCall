@@ -543,6 +543,8 @@
     add(existing.full);
     add(ours('perf') || item('perf', L('Paramètres de performance', 'Performance settings'), () => window.openPerformanceSettings()));
     add(existing.saver);
+    add(ours('tile-layout') || item('tile-layout', '', () => { if (window.toggleTileLayout) window.toggleTileLayout(); }));
+    add(ours('self-size') || item('self-size', '', () => { if (window.cycleSelfTileSize) window.cycleSelfTileSize(); }));
     add(heading(L('Plus d’options', 'More options')));
     add(existing.reaction);
     add(existing.hand);
@@ -568,6 +570,7 @@
     const saver = $('dsLabel');
     if (saver && typeof qc !== 'undefined')
       saver.textContent = L('Économie maximale : ', 'Maximum saver: ') + (qc.saver ? 'ON' : 'OFF');
+    if (window.refreshTileMenuLabels) window.refreshTileMenuLabels();
     syncAria();
   }
   window.toggleMoreMenu = toggleMenu;
