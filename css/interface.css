@@ -188,3 +188,107 @@ button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{
   background:#22263d;color:#e8e8f5;border:1px solid #34364f;font-size:14.5px;cursor:pointer}
 .perf-choice:hover,.perf-choice:focus-visible{background:#2b3050}
 .perf-choice.active{background:#24304d;border-color:#4da3ff;color:#fff}
+
+/* ============================================================
+   Flux de jonction façon Meet + disposition d'appel
+   (join-flow.js, chargé en dernier ; écrase les masquages
+   display:none!important de call-ui.css sur l'attente/file)
+   ============================================================ */
+/* Pop-up pseudo avant de rejoindre */
+#joinPopup{position:fixed;inset:0;z-index:320;display:grid;place-items:center;
+  padding:18px;background:rgba(4,5,14,.72);backdrop-filter:blur(6px)}
+#joinPopup.hidden{display:none!important}
+.join-popup-card{width:min(420px,96vw);padding:26px 24px;border-radius:20px;
+  background:var(--surface);border:1px solid var(--line);
+  box-shadow:0 30px 90px rgba(0,0,0,.6);display:grid;gap:14px}
+.join-popup-card h2{margin:0;font-size:21px}
+.join-popup-card .field input{min-height:52px;font-size:16px}
+.join-popup-toggles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.join-popup-toggles .audio-only{display:flex;align-items:center;gap:10px;
+  min-height:50px;padding:10px 12px;border:1px solid var(--line);
+  border-radius:12px;background:var(--bg-2);cursor:pointer;font-size:14px}
+.join-popup-toggles input{width:20px;height:20px;accent-color:var(--violet)}
+.join-popup-actions{display:grid;gap:10px}
+.join-popup-cancel{min-height:46px}
+#joinPopupError{color:#ff9aa8;font-size:14px;margin:0}
+#joinPopupError.hidden{display:none}
+@media(max-width:460px){.join-popup-toggles{grid-template-columns:1fr}}
+
+/* Invité : en attente de la réponse de l'autre */
+#waitingApproval.approval-wait{display:grid!important;position:fixed;inset:0;
+  z-index:300;place-items:center;padding:20px;background:rgba(5,7,16,.94);
+  color:#f5f7fb;text-align:center}
+#waitingApproval.approval-wait.hidden{display:none!important}
+.wait-card{display:grid;justify-items:center;gap:14px;max-width:480px}
+.wait-title{margin:0;font-size:clamp(20px,4vw,28px);line-height:1.25}
+.wait-sub{margin:0;color:#c6c9e6;font-size:15.5px;line-height:1.55}
+.wait-actions{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.wait-actions .btn{min-height:50px;padding:12px 22px;font-size:15.5px}
+.wait-actions .hidden{display:none!important}
+.wait-spinner{width:52px;height:52px;border-radius:50%;
+  border:5px solid rgba(138,182,255,.25);border-top-color:#8ab6ff;
+  animation:waitSpin 1s linear infinite}
+@keyframes waitSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.wait-spinner{animation:none}}
+
+/* Hôte : demande d'entrée bien visible, persistante */
+#approvalQueue.approval-queue{display:block!important;position:fixed;z-index:310;
+  top:calc(76px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  width:min(560px,calc(100vw - 24px));padding:16px 18px;border-radius:18px;
+  background:rgba(20,22,40,.98);border:1px solid #dd7847;color:#fff;
+  box-shadow:0 24px 70px rgba(0,0,0,.65)}
+#approvalQueue.approval-queue.hidden{display:none!important}
+#approvalQueue>strong{display:block;font-size:16px;margin-bottom:6px}
+.approval-item{display:flex;align-items:center;gap:12px;padding:12px 0 4px;
+  border-top:1px solid rgba(255,255,255,.14);flex-wrap:wrap}
+.approval-av{flex:0 0 42px;width:42px;height:42px;display:grid;place-items:center;
+  border-radius:50%;background:linear-gradient(135deg,#7c5cff,#4da3ff);
+  font-weight:800;font-size:18px}
+.approval-name{flex:1;min-width:150px;font-size:15.5px;overflow-wrap:anywhere}
+.approval-actions{display:flex;gap:10px}
+.approval-actions button{min-height:48px;padding:11px 20px;border-radius:12px;
+  border:0;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
+.approval-accept{background:#1d8a64}
+.approval-accept:hover{background:#23a376}
+.approval-reject{background:#8a3040}
+.approval-reject:hover{background:#a13a4c}
+@media(max-width:460px){
+  #approvalQueue.approval-queue{top:calc(64px + env(safe-area-inset-top))}
+  .approval-actions{width:100%}
+  .approval-actions button{flex:1}
+}
+
+/* À deux : la personne d'en face au plus grand possible,
+   bord à bord, aperçu local petit en coin */
+#stage{padding:0!important;gap:0}
+#stage>.remote-mesh-tile{border-radius:0!important}
+#stage>.remote-mesh-tile video{object-fit:cover!important}
+#stage>.remote-mesh-tile .label{left:16px;bottom:calc(104px + env(safe-area-inset-bottom))}
+#stage>.remote-mesh-tile .tile-status{right:16px;bottom:calc(104px + env(safe-area-inset-bottom))}
+#stage>#selfTile{right:16px;bottom:calc(104px + env(safe-area-inset-bottom));
+  width:min(24vw,240px);max-width:min(32vw,240px);aspect-ratio:16/9}
+@media(max-width:780px){
+  #stage>#selfTile{width:min(34vw,170px);max-width:42vw;aspect-ratio:3/4;
+    right:10px;bottom:calc(96px + env(safe-area-inset-bottom))}
+  #stage>.remote-mesh-tile .label{left:10px;bottom:calc(96px + env(safe-area-inset-bottom))}
+  #stage>.remote-mesh-tile .tile-status{right:10px;bottom:auto;top:calc(64px + env(safe-area-inset-top))}
+}
+
+/* À plusieurs : grille équilibrée, toutes les caméras visibles */
+#stage.stage-grid{padding:calc(64px + env(safe-area-inset-top)) 12px
+  calc(100px + env(safe-area-inset-bottom))!important;gap:10px}
+#stage.stage-grid>.remote-mesh-tile,
+#stage.stage-grid>#selfTile{position:relative!important;inset:auto!important;
+  width:100%!important;height:100%!important;max-width:none!important;
+  min-width:0;min-height:0;aspect-ratio:auto!important;border-radius:14px!important;
+  transform:none!important;cursor:default}
+#stage.stage-grid>.remote-mesh-tile video,
+#stage.stage-grid>#selfTile video{object-fit:cover!important}
+#stage.stage-grid>.remote-mesh-tile .label,
+#stage.stage-grid>#selfTile .label{left:10px;bottom:10px}
+#stage.stage-grid>.remote-mesh-tile .tile-status{right:10px;bottom:10px;top:auto}
+#stage>.remote-mesh-tile.speaking{outline:3px solid #4dd6a1;outline-offset:-3px}
+@media(max-width:780px){
+  #stage.stage-grid{padding:calc(58px + env(safe-area-inset-top)) 8px
+    calc(92px + env(safe-area-inset-bottom))!important;gap:8px}
+}
