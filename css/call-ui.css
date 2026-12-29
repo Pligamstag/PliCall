@@ -212,3 +212,16 @@
 .pending-accept{background:#23775e;border-color:#53ae8d!important}.pending-reject{background:#683941;border-color:#9c6068!important}
 .join-request-toast{border:1px solid rgba(231,151,98,.45)!important;color:#fff!important;text-align:left;cursor:pointer;box-shadow:0 12px 35px #0007}
 @media(max-width:460px){.pending-person{flex-wrap:wrap}.pending-name{font-size:12px}.pending-actions{margin-left:39px}.pending-actions button{padding:7px 8px}}
+
+/* Petits contrôles (controls.js) : menus périphériques, menu ⋯, réglages */
+.device-menu .device-row{display:flex;align-items:center;gap:8px;text-align:left}
+.device-menu .device-check{flex:0 0 16px;color:#4dd6a1;font-weight:800;text-align:center}
+.device-menu .device-row.active{background:#22303f}
+.device-menu .device-note{margin:4px 8px 8px;color:#9fb0c5;font-size:11px;line-height:1.45}
+.device-menu .device-action{border-top:1px solid #2c3646;margin-top:4px;padding-top:10px}
+#menu .menu-sep{border:0;border-top:1px solid #303847;margin:4px 2px;width:100%}
+#btnScreen.active{background:#176d55}
+.settings-test{display:grid;gap:9px}
+.settings-test .mic-level{width:100%;height:14px;accent-color:#4dd6a1}
+#peopleList .banned-head{color:#f1a7a7;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+#peopleList .banned-row .nm{flex:1}
