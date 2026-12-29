@@ -68,15 +68,25 @@ async function initPreview() {
 function getConstraintsForQuality(q) {
   const p = QUALITY_PRESETS[q] || QUALITY_PRESETS.low;
   if (q === 'audio') {
-    return { video: false, audio: { echoCancellation: true, noiseSuppression: true } };
+    return { video: false, audio: { echoCancellation: true, noiseSuppression: true, channelCount: { ideal: 1 } } };
   }
+  // Économie maximale ou niveau bas déjà connu : capturer directement plus bas
+  // (moins de CPU/batterie). Sinon capture haute pour pouvoir monter au maximum
+  // sur très bonne connexion ; l'encodeur réduit selon le réseau.
+  const saver = typeof qc !== 'undefined' && qc.saver;
+  const lowLevel = typeof qc !== 'undefined' && qc.level <= 2;
+  const video = saver
+    ? { width: { ideal: 320, max: 320 }, height: { ideal: 240, max: 240 }, frameRate: { ideal: 12, max: 12 } }
+    : lowLevel
+      ? { width: { ideal: 640, max: 640 }, height: { ideal: 360, max: 360 }, frameRate: { ideal: 15, max: 15 } }
+      : {
+          width: { ideal: p.width, max: 1280 },
+          height: { ideal: p.height, max: 720 },
+          frameRate: { ideal: p.fps, max: 30 }
+        };
   return {
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    video: {
-      width: { ideal: p.width },
-      height: { ideal: p.height },
-      frameRate: { ideal: p.fps, max: p.fps }
-    }
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } },
+    video
   };
 }
 
@@ -360,7 +370,9 @@ function startPeer(relayOnly, peerIdRetry = 0) {
   const me = peer;
   peer.on('disconnected', () => {
     if (me !== peer) return;   // ancien peer remplacé (bascule relais) : on ne le reconnecte pas
-    try { me.reconnect(); } catch (e) {}
+    const delay = Math.min(8000, 800 * Math.pow(2, Math.min(redials, 3)));
+    dbg('Signaling déconnecté, reconnexion dans ' + delay + ' ms');
+    setTimeout(() => { if (me === peer && !intentionalHangup) { try { me.reconnect(); } catch (e) {} } }, delay);
   });
 
   peer.on('error', (err) => {
@@ -518,7 +530,7 @@ async function getLocalMedia(wantMic = true, wantCam = true) {
     lastMediaError = 'Micro/caméra indisponibles : cette page doit être ouverte en HTTPS.';
     return new MediaStream();
   }
-  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } };
   const video = getConstraintsForQuality(quality === 'audio' ? 'low' : quality).video;
   const attempts = [];
   if (wantMic && wantCam) attempts.push({ audio, video }, { audio }, { video });
@@ -562,7 +574,17 @@ function redial() {
     return;
   }
   redials++;
-  dbg('Reconnexion automatique (' + redials + '/3)');
+  const delay = Math.min(6400, 800 * Math.pow(2, redials - 1));
+  dbg('Reconnexion automatique (' + redials + '/3) dans ' + delay + ' ms');
+  if (delay > 800) {
+    $('remoteLabel').textContent = 'Reconnexion…';
+    setTimeout(() => { if (!intentionalHangup && !isHost) redialNow(); }, delay);
+    return;
+  }
+  redialNow();
+}
+function redialNow() {
+  if (isHost || !peer || peer.destroyed || !localStream) return;
   const hostId = 'pli-' + roomCode;
   if (currentCall) { currentCall._ignoreClose = true; try { currentCall.close(); } catch (e) {} }
   try { if (dataConn) dataConn.close(); } catch (e) {}
@@ -807,7 +829,7 @@ async function toggleMic() {
   let micStream;
   try {
     micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } }
     });
     const newTrack = micStream.getAudioTracks()[0];
     if (!newTrack) throw new Error('Le navigateur n’a fourni aucune piste audio.');
@@ -874,7 +896,7 @@ async function toggleCam() {
   camBusy = true;
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } }
+      video: getConstraintsForQuality(quality === 'audio' ? 'low' : quality).video
     });
     const newTrack = cameraStream.getVideoTracks()[0];
     if (!newTrack) throw new Error('Le navigateur n’a fourni aucune piste vidéo.');
