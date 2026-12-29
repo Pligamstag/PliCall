@@ -44,14 +44,14 @@ document.head.appendChild(_chatStyle);
 // Objectif unique : une conversation fluide. L'audio passe toujours en premier,
 // la vidéo est sacrifiée dès que le réseau faiblit et ne revient que si c'est stable.
 const LADDER = [                                   // niveau 0 = audio seul
-  { name: 'Audio seul', h: 0,   fps: 0,  kbps: 0,   abps: 20000 },
-  { name: '120p',       h: 120, fps: 8,  kbps: 45,  abps: 24000 },
-  { name: '180p',       h: 180, fps: 12, kbps: 100, abps: 32000 },
-  { name: '240p',       h: 240, fps: 15, kbps: 190, abps: 32000 },
+  { name: 'Audio seul', h: 0,   fps: 0,  kbps: 0,   abps: 16000 },
+  { name: '120p',       h: 120, fps: 8,  kbps: 45,  abps: 20000 },
+  { name: '180p',       h: 180, fps: 12, kbps: 100, abps: 24000 },
+  { name: '240p',       h: 240, fps: 15, kbps: 190, abps: 28000 },
   { name: '360p',       h: 360, fps: 20, kbps: 380, abps: 32000 },
-  { name: '480p',       h: 480, fps: 24, kbps: 650, abps: 32000 },
-  { name: '720p',       h: 720, fps: 30, kbps: 1200, abps: 48000 },
-  { name: '1080p',      h: 1080,fps: 30, kbps: 2200, abps: 48000 }
+  { name: '480p',       h: 480, fps: 24, kbps: 650, abps: 36000 },
+  { name: '720p',       h: 720, fps: 30, kbps: 1400, abps: 48000 },
+  { name: '1080p',      h: 1080,fps: 30, kbps: 2600, abps: 48000 }
 ];
 const qc = {
   level: 4, max: 7, saver: false, manual: false, manualHeight: 360,
@@ -62,10 +62,28 @@ const qc = {
 };
 let remoteAudioOnly = false;
 
-// On capte en 640×480 : l'encodeur réduit ensuite selon le niveau (impossible d'agrandir un 160p).
+// Capture haute par défaut pour pouvoir monter jusqu'au maximum sur très bonne
+// connexion ; l'encodeur réduit ensuite selon le niveau. En économie maximale,
+// getConstraintsForQuality (script.js) et le basculeur d'économie capturent plus bas.
 Object.keys(QUALITY_PRESETS).forEach(k => {
-  if (k !== 'audio') QUALITY_PRESETS[k] = { width: 640, height: 480, fps: 24, bitrate: 650000 };
+  if (k !== 'audio') QUALITY_PRESETS[k] = { width: 1280, height: 720, fps: 30, bitrate: 1400000 };
 });
+
+// Toutes les connexions média actives : appel principal + mesh. Le budget
+// d'envoi est un budget TOTAL, divisé entre les connexions, sinon un appel
+// à 3+ envoie le plein débit à chaque participant.
+function qcPeerConnections() {
+  const pcs = [];
+  if (typeof currentCall !== 'undefined' && currentCall && currentCall.peerConnection)
+    pcs.push(currentCall.peerConnection);
+  if (typeof meshCalls !== 'undefined')
+    for (const c of meshCalls.values())
+      if (c && c.peerConnection && !pcs.includes(c.peerConnection)) pcs.push(c.peerConnection);
+  return pcs;
+}
+function qcConnectionCount() {
+  return Math.max(1, qcPeerConnections().length);
+}
 setQuality = function () {};                       // l'ancien choix manuel est remplacé par l'algorithme
 
 // Mesures : pertes, ping, bande passante estimée, limite de l'encodeur
@@ -76,9 +94,11 @@ async function qcSample(pc) {
     const kind = s.kind || s.mediaType;
     if (s.type === 'outbound-rtp' && kind === 'video') {
       m.limit = s.qualityLimitationReason || 'none';
-      if (qc.prev.ts && s.timestamp > qc.prev.ts && s.bytesSent >= qc.prev.bytes)
-        m.kbps = (s.bytesSent - qc.prev.bytes) * 8 / (s.timestamp - qc.prev.ts);
-      qc.prev = { bytes: s.bytesSent, ts: s.timestamp };
+      if (!qc.prevByPc) qc.prevByPc = new WeakMap();
+      const prev = qc.prevByPc.get(pc) || {};
+      if (prev.ts && s.timestamp > prev.ts && s.bytesSent >= prev.bytes)
+        m.kbps = (s.bytesSent - prev.bytes) * 8 / (s.timestamp - prev.ts);
+      qc.prevByPc.set(pc, { bytes: s.bytesSent, ts: s.timestamp });
     } else if (s.type === 'remote-inbound-rtp' && !(kind === 'video' && qc.level === 0)) {
       if (typeof s.fractionLost === 'number') m.loss = Math.max(m.loss || 0, s.fractionLost);
       if (typeof s.roundTripTime === 'number') m.rtt = Math.max(m.rtt || 0, s.roundTripTime);
@@ -94,7 +114,10 @@ async function qcSample(pc) {
 function qcDecide(m) {
   if (qc.manual) return;
   const now = Date.now(), loss = qc.loss || 0, rtt = qc.rtt || 0, L = LADDER[qc.level];
-  const need = (L.kbps + 40) * 1000, aob = qc.level > 0 ? m.aob : null;
+  // availableOutgoingBitrate est mesuré par connexion : le besoin comparé est
+  // donc la part du budget total revenant à chaque connexion.
+  const need = ((L.kbps + L.abps / 1000) / qcConnectionCount() + 25) * 1000;
+  const aob = qc.level > 0 ? m.aob : null;
   const severe = loss > 0.18 || rtt > 1.5 || (aob && aob < need * 0.5);
   const bad = severe || loss > 0.06 || rtt > 0.7 || m.limit === 'cpu' ||
     (m.limit === 'bandwidth' && loss > 0.02) || (aob && aob < need * 0.85);
@@ -147,23 +170,47 @@ async function qcApply(pc) {
   const ss = pc.getSenders();
   const vs = ss.find(s => s.track && s.track.kind === 'video');
   const as = ss.find(s => s.track && s.track.kind === 'audio');
+  const count = qcConnectionCount();
+  const sharing = typeof isScreenSharing !== 'undefined' && isScreenSharing;
   if (qc.manual) {
     const manualHeight = qc.manualHeight || 360;
-    if (vs) await qcTweak(vs, e => { e.active = true; e.priority = 'low'; e.networkPriority = 'low'; e.maxBitrate = ({120:60000,240:180000,360:380000,480:650000,720:1200000,1080:2200000})[manualHeight]; e.maxFramerate = manualHeight >= 720 ? 30 : 24; e.scaleResolutionDownBy = 1; });
-    if (as) await qcTweak(as, e => { e.maxBitrate = 32000; e.priority = 'high'; e.networkPriority = 'high'; });
-    qc.applied = 'manual|' + manualHeight; return;
+    const totalVideo = ({120:60000,240:180000,360:380000,480:650000,720:1400000,1080:2600000})[manualHeight] || 380000;
+    if (vs) await qcTweak(vs, e => { e.active = true; e.priority = 'low'; e.networkPriority = 'low'; e.maxBitrate = Math.round(totalVideo / count); e.maxFramerate = manualHeight >= 720 ? 30 : 24; e.scaleResolutionDownBy = 1; });
+    if (as) await qcTweak(as, e => { e.maxBitrate = Math.max(16000, Math.round(32000 / count)); e.priority = 'high'; e.networkPriority = 'high'; });
+    qc.applied = 'manual|' + manualHeight + '|' + count; return;
   }
   const h = vs ? (vs.track.getSettings().height || 480) : 0;
-  const key = qc.level + '|' + h + '|' + (vs ? 1 : 0);
-  if (key === qc.applied) return;
+  const key = qc.level + '|' + h + '|' + (vs ? 1 : 0) + '|' + count + '|' + (sharing ? 'screen' : 'cam') + '|' + (qc.saver ? 'saver' : 'normal');
+  // qc.applied est global alors qu'on applique à plusieurs connexions : on ne
+  // court-circuite que si CETTE connexion a déjà reçu exactement ce réglage.
+  if (!qc.appliedByPc) qc.appliedByPc = new WeakMap();
+  if (qc.appliedByPc.get(pc) === key) return;
+  qc.appliedByPc.set(pc, key);
   qc.applied = key;
   const L = LADDER[qc.level];
-  if (as) await qcTweak(as, e => { e.maxBitrate = L.abps; e.priority = 'high'; e.networkPriority = 'high'; });
+  // Audio : budget total divisé entre connexions, plancher 12 kb/s par envoi
+  // pour garder une voix intelligible même en mesh + économie maximale.
+  const audioBps = Math.max(12000, Math.round(L.abps / count));
+  if (as) await qcTweak(as, e => { e.maxBitrate = audioBps; e.priority = 'high'; e.networkPriority = 'high'; });
   if (vs) await qcTweak(vs, e => {
-    e.active = L.kbps > 0;                         // niveau 0 : on coupe l'envoi vidéo sans toucher à la caméra
     e.priority = 'low'; e.networkPriority = 'low';
+    if (sharing) {
+      // Partage d'écran : plafond propre selon le niveau, texte lisible d'abord.
+      const screen = qc.saver ? { kbps: 180, fps: 5, h: 360 }
+        : qc.level <= 2 ? { kbps: 350, fps: 8, h: 480 }
+        : qc.level <= 4 ? { kbps: 800, fps: 12, h: 720 }
+        : qc.level <= 6 ? { kbps: 1600, fps: 15, h: 1080 }
+        : { kbps: 2400, fps: 15, h: 1080 };
+      e.active = true;
+      e.maxBitrate = Math.round(screen.kbps * 1000 / count);
+      e.maxFramerate = screen.fps;
+      e.scaleResolutionDownBy = Math.max(1, h / screen.h);
+      try { vs.track.contentHint = 'detail'; } catch (_) {}
+      return;
+    }
+    e.active = L.kbps > 0;                         // niveau 0 : on coupe l'envoi vidéo sans toucher à la caméra
     if (L.kbps) {
-      e.maxBitrate = L.kbps * 1000;
+      e.maxBitrate = Math.round(L.kbps * 1000 / count);
       e.maxFramerate = L.fps;
       e.scaleResolutionDownBy = Math.max(1, h / L.h);
     }
@@ -174,33 +221,45 @@ async function qcApply(pc) {
 function qcJitter(pc) {
   const loss = qc.loss || 0, rtt = qc.rtt || 0;
   const ms = (loss > 0.04 || rtt > 0.5) ? 250 : loss > 0.015 ? 120 : null;
-  if (ms === qc.jb) return;
-  qc.jb = ms;
   pc.getReceivers().forEach(r => { try { if ('jitterBufferTarget' in r) r.jitterBufferTarget = ms; } catch (e) {} });
+  qc.jb = ms;
 }
 
-// Boucle : une mesure par seconde
+// Boucle : une mesure par seconde, sur TOUTES les connexions (principal + mesh).
+// On retient le pire cas (perte/ping max, bande passante min) pour décider,
+// et on applique le réglage à chaque connexion.
 async function qcTick() {
-  const pc = currentCall && currentCall.peerConnection;
-  if (!pc || qc.busy) return;
-  const st = pc.iceConnectionState;
-  if (st !== 'connected' && st !== 'completed') {
-    if (qc.live) { qc.live = false; updateNetBadge(); }
+  const pcs = qcPeerConnections().filter(pc =>
+    pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed');
+  if (!pcs.length || qc.busy) {
+    if (!pcs.length && qc.live) { qc.live = false; updateNetBadge(); }
     return;
   }
   qc.busy = true;
   try {
-    if (qc.pc !== pc) {                            // nouvelle connexion (reconnexion, relais…) : on repart prudemment
-      Object.assign(qc, { pc, applied: '', prev: {}, loss: null, rtt: null, good: 0, bad: 0, jb: null,
+    const primary = pcs[0];
+    if (qc.pc !== primary) {                       // nouvelle connexion principale : on repart prudemment
+      Object.assign(qc, { pc: primary, applied: '', prev: {}, loss: null, rtt: null, good: 0, bad: 0, jb: null,
         level: Math.min(qc.level, 3), hold: Date.now() + 3000 });
+      qc.appliedByPc = new WeakMap();
     }
-    const m = await qcSample(pc);
+    const samples = [];
+    for (const pc of pcs) {
+      try { samples.push(await qcSample(pc)); } catch (_) {}
+    }
+    const agg = { loss: null, rtt: null, aob: null, limit: 'none', kbps: null };
+    for (const m of samples) {
+      if (m.loss != null) agg.loss = Math.max(agg.loss || 0, m.loss);
+      if (m.rtt != null) agg.rtt = Math.max(agg.rtt || 0, m.rtt);
+      if (m.aob != null) agg.aob = agg.aob == null ? m.aob : Math.min(agg.aob, m.aob);
+      if (m.kbps != null) agg.kbps = (agg.kbps || 0) + m.kbps;
+      if (m.limit && m.limit !== 'none') agg.limit = m.limit;
+    }
     const ew = (a, b) => b == null ? a : (a == null ? b : 0.55 * a + 0.45 * b);
-    qc.loss = ew(qc.loss, m.loss); qc.rtt = ew(qc.rtt, m.rtt); qc.aob = m.aob; qc.kbps = m.kbps;
+    qc.loss = ew(qc.loss, agg.loss); qc.rtt = ew(qc.rtt, agg.rtt); qc.aob = agg.aob; qc.kbps = agg.kbps;
     if (!qc.live) { qc.live = true; sendVq(); }
-    qcDecide(m);
-    await qcApply(pc);
-    qcJitter(pc);
+    qcDecide(agg);
+    for (const pc of pcs) { await qcApply(pc); qcJitter(pc); }
     updateNetBadge();
   } catch (e) { dbg('qualité : ' + e.name); }
   qc.busy = false;
