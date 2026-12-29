@@ -1,8 +1,17 @@
 [build]
   publish = "."
 
+# En-têtes de sécurité. La CSP autorise explicitement ce que PliCall utilise
+# réellement : scripts du site, Cloudflare Insights, MediaPipe (jsDelivr,
+# chargé à la demande pour l'arrière-plan), signaling PeerJS (HTTPS + WSS).
+# Les gestionnaires onclick inline existants passent par script-src-attr.
+# WebRTC (STUN/TURN, média) n'est pas régi par connect-src.
 [[headers]]
   for = "/*"
   [headers.values]
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "DENY"
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
+    Permissions-Policy = "camera=(self), microphone=(self), display-capture=(self), fullscreen=(self), autoplay=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com https://cdn.jsdelivr.net; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob: mediastream:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com https://cloudflareinsights.com blob: data:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; manifest-src 'self'"

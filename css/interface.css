@@ -162,3 +162,15 @@ button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{
 @media (prefers-reduced-motion:reduce){
   .hero,.join-card{animation:none!important}
 }
+
+/* Menus Plus / réactions : fixes et ancrés par hardening.js, jamais rognés
+   par la barre défilante mobile (360–460 px compris). */
+#menu,#emojiPanel{
+  position:fixed;z-index:240;right:auto;top:auto;
+  max-width:calc(100vw - 16px);max-height:min(62dvh,520px);overflow-y:auto}
+#menu{width:min(320px,calc(100vw - 16px))}
+#emojiPanel{width:auto}
+@media (max-width:460px){
+  #menu{width:calc(100vw - 16px)}
+  #emojiPanel{max-width:calc(100vw - 16px)}
+}
