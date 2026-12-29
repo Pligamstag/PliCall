@@ -1,0 +1,164 @@
+/* ============================================================
+   Pli Call — réorganisation interface (chargé en dernier)
+   Inspiration Jitsi Meet / Google Meet, identité Pli Call.
+   Objectif : évident pour tout utilisateur, débutants et mobile
+   compris. Ne change aucun comportement, uniquement la mise en
+   page, les tailles tactiles, le contraste et la hiérarchie.
+   ============================================================ */
+:root{
+  --muted:#bcbedd;            /* contraste renforcé sur fond sombre */
+  --line:#3b3e66;
+  --surface:#1b1c31;
+}
+body{font-size:16px;line-height:1.45}
+.muted{font-size:13.5px;line-height:1.5}
+input::placeholder{color:#9698bb}
+button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{
+  outline:3px solid #8ab6ff;outline-offset:2px}
+
+/* ---------- Accueil : arrivée instantanée, action évidente ---------- */
+.hero,.join-card{animation:none!important}
+.landing{grid-template-columns:minmax(0,1fr) 460px;gap:40px;max-width:1080px}
+.hero h1{font-size:clamp(30px,3.8vw,44px);line-height:1.12;margin-bottom:12px}
+.lead{font-size:17px;line-height:1.55;color:#d5d6ee}
+.features{gap:10px;margin-top:22px}
+.features li{padding:12px}
+.features b{font-size:14.5px}
+.features span{font-size:13px;line-height:1.45}
+
+.join-card{gap:16px;padding:28px 26px}
+.brand h2{font-size:22px}
+.field>span{font-size:14px;font-weight:600;color:#dcdcf2}
+.field input{min-height:50px;font-size:16px}
+#code{font-size:18px;letter-spacing:.14em;text-transform:uppercase;font-weight:600}
+
+/* Cases micro/caméra : grandes zones tactiles, juste sous le pseudo */
+.join-toggles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.join-toggles .audio-only{
+  display:flex;align-items:center;gap:10px;min-height:50px;
+  padding:10px 12px;border:1px solid var(--line);border-radius:12px;
+  background:var(--bg-2);cursor:pointer;font-size:14px;line-height:1.3}
+.join-toggles .audio-only:hover{border-color:#55598c}
+.join-toggles input{width:20px;height:20px;flex:0 0 auto;accent-color:var(--violet)}
+.join-hint{margin:0}
+
+/* Deux actions clairement séparées : créer / rejoindre */
+.action-block{border:1px solid var(--line);border-radius:16px;padding:16px}
+.action-block[aria-labelledby="createTitle"]{
+  background:linear-gradient(160deg,rgba(124,92,255,.14),rgba(77,163,255,.06));
+  border-color:#4a4e85}
+.action-block h3{margin:0 0 12px;font-size:15px;font-weight:700;letter-spacing:.01em}
+.action-block .field{margin-bottom:12px}
+.btn-big{width:100%;min-height:54px;font-size:16px;font-weight:650;border-radius:14px}
+.action-sub{margin:10px 0 0}
+.divider{margin:0;font-size:13px}
+#inviteBox{margin-top:14px}
+.join-foot{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;justify-content:center;text-align:center}
+.join-foot a{text-decoration:underline;text-underline-offset:3px;min-height:32px;display:inline-flex;align-items:center}
+#status:empty{display:none}
+#status.join-error{font-size:14px}
+
+/* ---------- Appel : barre de contrôles façon Meet/Jitsi ---------- */
+#bar{
+  gap:6px;padding:10px;border-radius:24px;
+  background:rgba(17,18,34,.95);border:1px solid var(--line);
+  box-shadow:0 16px 44px rgba(0,0,0,.55)}
+#bar::after{content:none!important} /* l'ancien texte d'options est devenu faux */
+#bar .ctrl{
+  position:relative;flex-direction:column;gap:2px;
+  min-width:64px;min-height:56px;padding:7px 8px;border-radius:16px}
+#bar .ctrl .ico svg{width:22px;height:22px}
+#bar .ctrl .lbl,#bar .ctrl .ctrl-lbl{font-size:11.5px;color:#d3d5ef;line-height:1.15}
+#bar .ctrl.off{background:#a93744}
+#bar .ctrl.off .lbl,#bar .ctrl.off .ctrl-lbl{color:#fff}
+#bar .ctrl.active{background:#176d55}
+#bar .ctrl.active .lbl,#bar .ctrl.active .ctrl-lbl{color:#fff}
+#bar #btnLeave{background:#d63a4e;min-width:78px}
+#bar #btnLeave .lbl{color:#fff;font-weight:700}
+#bar #btnLeave:hover{background:#e5485e}
+#bar .chevron{min-width:30px;min-height:56px;border-radius:12px;font-size:17px}
+#bar #inviteButton.invite-action{
+  flex-direction:column;gap:2px;min-width:64px;min-height:56px;
+  padding:7px 8px;border-radius:16px;font-size:inherit}
+.ico-dots{font-size:22px;line-height:1;font-weight:700}
+.count-badge,.approval-count{
+  position:absolute;top:5px;right:5px;min-width:20px;height:20px;
+  display:inline-grid;place-items:center;padding:0 6px;border-radius:999px;
+  background:var(--violet);color:#fff;font-size:11.5px;font-weight:750;font-style:normal}
+#bar .unread{position:absolute;top:5px;right:5px;min-width:20px;height:20px;font-size:11.5px}
+.approval-count{background:#dd7847;margin:0}
+
+/* Tuiles : nom et micro coupé bien lisibles */
+.tile .label{font-size:13.5px;padding:6px 12px;background:rgba(8,9,18,.8)}
+.tile-status{font-size:15px;padding:6px 9px;border-radius:999px}
+
+/* Panneaux latéraux propres, au-dessus de la barre */
+#chatPanel,#peoplePanel{
+  top:72px;bottom:104px;right:16px;height:auto;
+  width:min(360px,calc(100vw - 32px));max-width:none;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden}
+#peoplePanel{overflow:auto}
+.chat-head{padding:14px 16px;font-size:16px}
+.chat-head .icon-btn{min-width:40px;min-height:40px}
+#chatLog{font-size:14.5px;line-height:1.5}
+#chatForm{gap:8px;padding:12px}
+#chatForm input{min-height:48px;font-size:16px}
+#chatForm .btn{min-height:48px}
+#chatForm .attach-btn{min-width:44px;min-height:48px}
+#peopleList li{min-height:48px;font-size:14.5px}
+
+/* Menus : zones tactiles et texte lisible */
+#menu,.device-menu,.screen-menu{border-radius:16px;padding:8px}
+#menu button,.device-menu button,.screen-menu button{
+  min-height:44px;font-size:14.5px;padding:10px 14px;text-align:left;justify-content:flex-start}
+#emojiPanel button{min-width:44px;min-height:44px;font-size:20px}
+
+/* Barre du haut allégée */
+#topbar .title{font-size:16px;font-weight:700}
+.room-invite code{font-size:13px;letter-spacing:.08em}
+.invite-copy{min-height:36px}
+.top-action{min-width:44px;min-height:44px;font-size:18px}
+.support-trigger{min-height:40px}
+.site-footer{font-size:13px}
+.site-footer a{color:#c2c4de;min-height:32px;display:inline-flex;align-items:center}
+
+/* ---------- Tablette / mobile : pouce d'abord ---------- */
+@media (max-width:900px){
+  .landing{grid-template-columns:1fr;max-width:560px;gap:22px}
+  .hero{text-align:center}
+  .features{grid-template-columns:1fr 1fr;text-align:left}
+}
+@media (max-width:780px){
+  .landing{padding:8px 14px 30px}
+  .hero h1{font-size:29px}
+  .lead{font-size:15.5px}
+  .join-card{padding:22px 18px}
+  .chip{display:none}
+  #bar{left:6px;right:6px;bottom:calc(6px + env(safe-area-inset-bottom));
+    width:auto;max-width:none;justify-content:flex-start;overflow-x:auto;
+    scrollbar-width:none;padding:8px;border-radius:20px}
+  #bar::-webkit-scrollbar{display:none}
+  #bar .ctrl{min-width:58px;min-height:54px}
+  #bar .chevron{min-height:54px}
+  #bar #btnLeave{min-width:68px}
+  #chatPanel,#peoplePanel{left:8px;right:8px;width:auto;top:58px;
+    bottom:calc(88px + env(safe-area-inset-bottom))}
+}
+@media (max-width:560px){
+  .features{grid-template-columns:1fr}
+  .join-toggles{grid-template-columns:1fr}
+}
+@media (max-width:460px){
+  /* Écran/Réaction/Main restent dans le menu ⋯ (controls.js) ;
+     tout le reste tient sans défilement horizontal forcé. */
+  #bar{gap:4px;padding:7px 6px}
+  #bar .ctrl{min-width:50px;min-height:52px;padding:6px 4px}
+  #bar .ctrl .lbl,#bar .ctrl .ctrl-lbl{font-size:10.5px}
+  #bar .chevron{min-width:26px;min-height:52px}
+  #bar #inviteButton.invite-action{min-width:54px;min-height:52px}
+  #bar #btnLeave{min-width:60px}
+  .tile .label{font-size:12px}
+}
+@media (prefers-reduced-motion:reduce){
+  .hero,.join-card{animation:none!important}
+}

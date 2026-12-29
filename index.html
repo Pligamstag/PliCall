@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="css/style.css?v=14">
 <link rel="stylesheet" href="css/layout.css?v=3">
 <link rel="stylesheet" href="css/call-ui.css?v=7">
+<link rel="stylesheet" href="css/interface.css?v=1">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -50,8 +51,8 @@
 
   <main class="landing">
     <section class="hero">
-      <h1>Des appels vidéo <span class="grad">légers</span>, même avec une mauvaise connexion.</h1>
-      <p class="lead">Pli Call donne la priorité à l'audio et allège la vidéo automatiquement. Aucun compte, aucune installation : un code, et c'est parti.</p>
+      <h1>Des appels vidéo <span class="grad">simples</span>, pour tout le monde.</h1>
+      <p class="lead">Aucun compte, aucune installation. Créez une réunion ou rejoignez-en une avec un code : c'est tout.</p>
       <ul class="features">
         <li><svg class="ic"><use href="#i-mic"/></svg><b>Audio d'abord</b><span>Voix claire, vidéo adaptée au réseau.</span></li>
         <li><svg class="ic"><use href="#i-link"/></svg><b>Invitation par lien</b><span>Un clic pour inviter quelqu'un.</span></li>
@@ -67,32 +68,43 @@
       <label class="field"><span class="muted">Votre pseudo</span>
         <input id="name" placeholder="Ex : Alex" autocomplete="off" maxlength="40" enterkeyhint="next"></label>
 
-      <button class="btn primary" id="btnCreate" onclick="createRoom()"><svg class="ic"><use href="#i-plus"/></svg> Créer une réunion</button>
-
-      <div id="inviteBox" class="hidden">
-        <div class="muted">Code de la réunion :</div>
-        <div id="code_out"></div>
-        <div class="row">
-          <button class="btn" onclick="copyCode()"><svg class="ic"><use href="#i-link"/></svg> Copier le lien</button>
-          <button class="btn primary" onclick="enterCall()">Rejoindre</button>
-        </div>
-        <div id="copyHint" class="muted hidden">✓ Lien d'invitation copié</div>
-      </div>
-
-      <div class="divider"><span>ou</span></div>
-
-      <label class="field"><span class="muted">Code de la réunion</span>
-        <input id="code" placeholder="Ex : AB12CD" autocomplete="off" maxlength="6" autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-describedby="codeHint"><span class="muted" id="codeHint">6 caractères : lettres et chiffres.</span></label>
-      <button class="btn" id="btnJoin" onclick="joinRoom()"><svg class="ic"><use href="#i-link"/></svg> Rejoindre une réunion</button>
-
-      <div class="join-toggles">
+      <div class="join-toggles" role="group" aria-label="Micro et caméra à l’entrée">
         <label class="audio-only"><input type="checkbox" id="micOff"> <span>Rejoindre micro coupé</span></label>
         <label class="audio-only"><input type="checkbox" id="audioOnly"> <span>Rejoindre sans caméra</span></label>
       </div>
       <p class="muted join-hint">Micro et caméra coupés, ou permissions refusées : vous entrez quand même, vous pouvez écouter et utiliser le chat, puis activer le micro ou la caméra dans l’appel.</p>
+
+      <section class="action-block" aria-labelledby="createTitle">
+        <h3 id="createTitle">Nouvelle réunion</h3>
+        <button class="btn primary btn-big" id="btnCreate" onclick="createRoom()"><svg class="ic"><use href="#i-plus"/></svg> Créer une réunion</button>
+        <p class="muted action-sub">Vous entrez tout de suite. Le lien à partager se copie dans l’appel, bouton « Inviter ».</p>
+        <div id="inviteBox" class="hidden">
+          <div class="muted">Code de la réunion :</div>
+          <div id="code_out"></div>
+          <div class="row">
+            <button class="btn" onclick="copyCode()"><svg class="ic"><use href="#i-link"/></svg> Copier le lien</button>
+            <button class="btn primary" onclick="enterCall()">Rejoindre</button>
+          </div>
+          <div id="copyHint" class="muted hidden">✓ Lien d'invitation copié</div>
+        </div>
+      </section>
+
+      <div class="divider"><span>ou</span></div>
+
+      <section class="action-block" aria-labelledby="joinTitle">
+        <h3 id="joinTitle">Rejoindre avec un code</h3>
+        <label class="field"><span class="muted">Code de la réunion</span>
+          <input id="code" placeholder="Ex : AB12CD" autocomplete="off" maxlength="6" autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-describedby="codeHint"><span class="muted" id="codeHint">6 caractères : lettres et chiffres, donnés par l’organisateur.</span></label>
+        <button class="btn btn-big" id="btnJoin" onclick="joinRoom()"><svg class="ic"><use href="#i-link"/></svg> Rejoindre une réunion</button>
+      </section>
+
       <div id="status" class="muted" role="status" aria-live="polite"></div>
-      <a href="#" class="muted center" onclick="showDiag(); return false;">Diagnostic de connexion</a>
-      <div class="quality-hint"><b>Mode basse connexion activé</b><br><span class="muted">Audio prioritaire, vidéo allégée automatiquement.</span></div>
+      <div class="join-foot">
+        <a href="#" class="muted" onclick="showDiag(); return false;">Diagnostic de connexion</a>
+        <span class="muted" aria-hidden="true">·</span>
+        <span class="muted">Audio prioritaire si le réseau est faible</span>
+      </div>
+      <div class="quality-hint hidden" aria-hidden="true"></div>
     </div>
   </main>
   <footer class="site-footer" aria-label="Aide et informations légales">
@@ -123,7 +135,7 @@
           <a href="confidentialite.html">Règles de confidentialité</a><a href="resume-conditions.html">Résumé des conditions d'utilisation</a>
         </nav>
       </div>
-    <div class="top-actions"><button class="top-action" onclick="togglePeople()">Participants <span id="participantCount">1</span></button><button class="top-action" onclick="openSettings()">⚙</button><button class="top-action" onclick="toggleMenu()">⋯</button></div>
+    <div class="top-actions"><button class="top-action" onclick="openSettings()" aria-label="Paramètres" title="Paramètres">⚙</button></div>
     </div>
   </header>
 
@@ -147,17 +159,20 @@
   </main>
 
   <div id="bar">
-    <div class="control-group"><button id="btnMic" class="ctrl" title="Micro (M)" onclick="toggleMic()"><span class="ico"><svg><use href="#i-mic"/></svg></span><span class="lbl">Micro</span></button><button class="chevron" aria-label="Choisir le micro" onclick="openDeviceMenu(event,'audioinput')">⌄</button></div>
-    <div class="control-group"><button id="btnCam" class="ctrl" title="Caméra (V)" onclick="toggleCam()"><span class="ico"><svg><use href="#i-cam"/></svg></span><span class="lbl">Caméra</span></button><button class="chevron" aria-label="Choisir la caméra" onclick="openDeviceMenu(event,'videoinput')">⌄</button></div>
+    <div class="control-group"><button id="btnMic" class="ctrl" title="Micro (M)" onclick="toggleMic()"><span class="ico"><svg><use href="#i-mic"/></svg></span><span class="lbl">Micro</span></button><button class="chevron" aria-label="Choisir le micro" aria-haspopup="true" onclick="openDeviceMenu(event,'audioinput')">⌄</button></div>
+    <div class="control-group"><button id="btnCam" class="ctrl" title="Caméra (V)" onclick="toggleCam()"><span class="ico"><svg><use href="#i-cam"/></svg></span><span class="lbl">Caméra</span></button><button class="chevron" aria-label="Choisir la caméra" aria-haspopup="true" onclick="openDeviceMenu(event,'videoinput')">⌄</button></div>
     <button id="btnScreen" class="ctrl" title="Partager l'écran" onclick="toggleScreen(event)"><span class="ico"><svg><use href="#i-screen"/></svg></span><span class="lbl">Écran</span></button>
     <button id="btnReaction" class="ctrl" title="Réaction (R)" onclick="toggleEmoji()"><span class="ico"><svg><use href="#i-smile"/></svg></span><span class="lbl">Réaction</span></button>
     <button id="btnHand" class="ctrl" title="Lever la main" onclick="toggleHand()"><span class="ico"><svg><use href="#i-hand"/></svg></span><span class="lbl">Main</span></button>
-    <button type="button" id="inviteButton" class="ctrl invite-action" onclick="copyRoomInvite()" title="Copier le lien de l’appel">Inviter</button>
+    <button id="chatFloat" class="ctrl" onclick="toggleChat()" aria-label="Chat" title="Chat"><span class="ico"><svg><use href="#i-chat"/></svg></span><span class="ctrl-lbl">Chat</span><i id="unreadBadge" class="unread hidden">0</i></button>
+    <button id="btnPeople" class="ctrl" onclick="togglePeople()" aria-label="Participants" title="Participants"><span class="ico"><svg><use href="#i-users"/></svg></span><span class="ctrl-lbl">Participants</span><span id="participantCount" class="count-badge">1</span></button>
+    <button type="button" id="inviteButton" class="ctrl invite-action" onclick="copyRoomInvite()" title="Copier le lien de l’appel" aria-label="Inviter : copier le lien de l’appel"><span class="ico"><svg><use href="#i-link"/></svg></span><span class="ctrl-lbl">Inviter</span></button>
+    <button id="btnMore" class="ctrl" onclick="toggleMenu()" aria-label="Plus d’options" aria-haspopup="true" title="Plus d’options"><span class="ico ico-dots" aria-hidden="true">⋯</span><span class="ctrl-lbl">Plus</span></button>
     
     
     
     
-    <button class="ctrl danger" title="Quitter" onclick="hangup()"><span class="ico"><svg><use href="#i-leave"/></svg></span><span class="lbl">Quitter</span></button>
+    <button class="ctrl danger" id="btnLeave" title="Quitter l’appel" aria-label="Quitter l’appel" onclick="hangup()"><span class="ico"><svg><use href="#i-leave"/></svg></span><span class="lbl">Quitter</span></button>
 
     <div id="emojiPanel"></div>
     <div id="menu" role="menu" aria-label="Options">
@@ -176,7 +191,6 @@
     <ul id="peopleList"></ul>
   </aside>
 
-  <button id="chatFloat" class="float-action" onclick="toggleChat()" aria-label="Chat">✉ <span>Chat</span><i id="unreadBadge" class="unread hidden">0</i></button>
   <aside id="chatPanel">
     <div class="chat-head"><b>Chat</b><button class="icon-btn" onclick="toggleChat()">✕</button></div>
     <div id="chatLog"></div>
@@ -200,10 +214,10 @@
 <script src="js/script.js?v=24"></script>
 <script src="js/extras.js?v=6"></script>
   <script src="js/quality.js?v=7"></script>
-<script src="js/call-ui.js?v=9"></script>
+<script src="js/call-ui.js?v=10"></script>
 <script src="js/fix.js?v=6"></script>
 <script src="js/menu.js?v=1"></script>
-<script src="js/tuto.js?v=2"></script>
+<script src="js/tuto.js?v=3"></script>
 <script src="js/controls.js?v=1"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8607d2a720d14b038279025b2b5a82e5","spa":2}' crossorigin="anonymous"></script>
 </body>

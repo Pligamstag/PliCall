@@ -33,7 +33,7 @@
     },
     {
       title: 'Dans l’appel',
-      text: 'En bas de l’écran : Micro et Caméra pour t’activer ou te couper, Écran pour partager, Réaction et Main pour réagir sans couper la parole, Inviter pour copier le lien, le bouton Chat pour écrire, et Quitter (en rouge) pour sortir. Les petites flèches ⌄ à côté de Micro et Caméra servent à choisir ton micro, ton haut-parleur ou ta caméra. C’est tout, bon appel !',
+      text: 'En bas de l’écran, tout est regroupé : Micro et Caméra pour t’activer ou te couper, Écran pour partager, Réaction et Main pour réagir sans couper la parole, Chat pour écrire, Participants pour voir qui est là, Inviter pour copier le lien, Plus (⋯) pour le reste, et Quitter (en rouge) pour sortir. Les petites flèches ⌄ à côté de Micro et Caméra servent à choisir ton micro, ton haut-parleur ou ta caméra. C’est tout, bon appel !',
       targets: []
     }
   ];
