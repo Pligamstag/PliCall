@@ -203,7 +203,7 @@ function closePopups(){['menu','emojiPanel','qualityPanel','deviceMenu'].forEach
 function toggleMenu(){const e=$('menu'),was=e.classList.contains('show');closePopups();if(!was)e.classList.add('show');}
 function toggleEmoji(){const e=$('emojiPanel'),was=e.classList.contains('show');closePopups();if(!was){e.classList.add('show');if(!e.dataset.filled){['👍','👎','😂','❤️','🎉','😮','😢','👏','🔥','🙏'].forEach(x=>{const b=document.createElement('button');b.textContent=x;b.onclick=()=>sendEmoji(x);e.append(b)});e.dataset.filled='1';}}}
 function toggleQualityPanel(){const e=$('qualityPanel'),was=e.classList.contains('show');closePopups();if(!was)e.classList.add('show');}
-document.addEventListener('click',e=>{if(!e.target.closest('#menu,#emojiPanel,#qualityPanel,#netBadge,#deviceMenu,.chevron'))closePopups();});
+document.addEventListener('click',e=>{if(!e.target.closest('#menu,#emojiPanel,#qualityPanel,#netBadge,#deviceMenu,.chevron,#btnMore,#btnReaction'))closePopups();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePopups()});
 
 /* ---------------------------------------------------------------

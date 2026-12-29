@@ -174,3 +174,17 @@ button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{
   #menu{width:calc(100vw - 16px)}
   #emojiPanel{max-width:calc(100vw - 16px)}
 }
+
+/* Menu Plus ⋯ façon Jitsi : rubriques, enregistrement, performance */
+#menu .menu-heading{padding:10px 14px 4px;font-size:11px;font-weight:700;
+  letter-spacing:.08em;text-transform:uppercase;color:#9aa0c7}
+#menu button[aria-pressed="true"]{background:#24304d;color:#fff}
+.rec-badge{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:260;
+  display:none;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;
+  background:rgba(160,20,35,.92);color:#fff;font-size:13px;font-weight:700;
+  box-shadow:0 8px 24px rgba(0,0,0,.45);pointer-events:none}
+.perf-body{display:flex;flex-direction:column;gap:8px}
+.perf-choice{min-height:46px;padding:10px 14px;border-radius:12px;text-align:left;
+  background:#22263d;color:#e8e8f5;border:1px solid #34364f;font-size:14.5px;cursor:pointer}
+.perf-choice:hover,.perf-choice:focus-visible{background:#2b3050}
+.perf-choice.active{background:#24304d;border-color:#4da3ff;color:#fff}
