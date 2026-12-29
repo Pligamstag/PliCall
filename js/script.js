@@ -138,14 +138,18 @@ function createRoom() {
 }
 
 function generateCode() {
-  return Math.random().toString(36).substring(2, 8).toUpperCase();
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  return code;
 }
 
 function copyCode() {
   const code = roomCode || $('code_out').textContent;
-  navigator.clipboard.writeText(code)
+  const link = (typeof inviteLink === 'function') ? inviteLink() : code;
+  navigator.clipboard.writeText(link)
     .then(() => { const h = $('copyHint'); if (h) { h.textContent = '✓ Lien d\'invitation copié'; h.classList.remove('hidden'); } })
-    .catch(() => showJoinError('Copie impossible. Vous pouvez copier le code manuellement : ' + code));
+    .catch(() => showJoinError('Copie impossible. Vous pouvez copier le lien manuellement : ' + link));
 }
 
 function joinRoom() {
@@ -310,8 +314,8 @@ function startPeer(relayOnly, peerIdRetry = 0) {
   };
   const hostId = 'pli-' + roomCode;
   if (typeof Peer === 'undefined') {
-    alert('Impossible de charger le service d\'appel (PeerJS). Vérifiez votre connexion internet et rechargez la page.');
     hangup();
+    showJoinError('Impossible de charger le service d’appel. Vérifiez votre connexion internet, puis réessayez.');
     return;
   }
   peerOpened = false;
@@ -320,8 +324,8 @@ function startPeer(relayOnly, peerIdRetry = 0) {
   openTimer = setTimeout(() => {
     if (!peerOpened && peer) {
       dbg('Serveur de mise en relation injoignable (15 s)');
-      alert('Impossible de joindre le serveur de connexion (réseau qui le bloque ?).\nEssayez avec un autre réseau (4G, partage de connexion).');
       hangup();
+      showJoinError('Impossible de joindre le serveur de connexion (réseau qui le bloque ?). Essayez avec un autre réseau (4G, partage de connexion), puis réessayez.');
     }
   }, 15000);
   peer = isHost ? new Peer(hostId, peerConfig) : new Peer(peerConfig);
@@ -371,18 +375,18 @@ function startPeer(relayOnly, peerIdRetry = 0) {
       } else if (isHost && isPromotingHost) {
         dbg('Échec de reprise de l’ID de salle après 9 tentatives');
         $('remoteLabel').textContent = 'Reprise de la salle impossible. Réessayez de rejoindre.';
-      } else { alert('Ce code de réunion est déjà utilisé.'); hangup(); }
+      } else { hangup(); showJoinError('Ce code de réunion est déjà utilisé. Créez une nouvelle réunion pour obtenir un autre code.'); }
     } else if (err.type === 'peer-unavailable') {
       if (!isHost && migrationInProgress && !intentionalHangup) {
         hostRetryCount++;
         dbg('Nouvel hôte momentanément indisponible (' + hostRetryCount + '), nouvelle tentative');
         clearTimeout(joinTimer);
         joinTimer = setTimeout(() => { if (migrationInProgress && peer && !peer.destroyed) connectToHost(hostId); }, Math.min(3000, 500 + hostRetryCount * 350));
-      } else { alert("Réunion introuvable. Vérifiez le code, et que l’hôte a bien cliqué sur « Rejoindre ». "); hangup(); }
+      } else { hangup(); showJoinError('Réunion introuvable. Vérifiez le code, et que l’hôte a bien créé la réunion.'); }
     } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'socket-closed') {
       if (!peerOpened) {
-        alert('Le serveur de connexion ne répond pas. Réessayez dans un instant.');
         hangup();
+        showJoinError('Le serveur de connexion ne répond pas. Réessayez dans un instant.');
       } else {
         $('remoteLabel').textContent = 'Problème de connexion au serveur…';
       }
@@ -478,12 +482,30 @@ async function replaceTrackOnAllSenders(kind, track) {
   const senders = [];
   const collect = (call) => {
     const pc = call && call.peerConnection;
-    if (pc) pc.getSenders().forEach(x => { if (x.track && x.track.kind === kind && !senders.includes(x)) senders.push(x); });
+    if (!pc) return;
+    // Via les transceivers : un sender dont la piste a été mise à null
+    // (ancien mode qualité audio) reste retrouvable grâce au receiver.
+    if (pc.getTransceivers) pc.getTransceivers().forEach(t => {
+      const k = (t.sender && t.sender.track && t.sender.track.kind) ||
+                (t.receiver && t.receiver.track && t.receiver.track.kind);
+      if (k === kind && t.sender && !senders.includes(t.sender)) senders.push(t.sender);
+    });
+    pc.getSenders().forEach(x => { if (x.track && x.track.kind === kind && !senders.includes(x)) senders.push(x); });
   };
   collect(currentCall);
   if (typeof meshCalls !== 'undefined') for (const c of meshCalls.values()) collect(c);
   for (const sender of senders) await sender.replaceTrack(track);
   return senders.length;
+}
+// Réapplique la qualité adaptative sur toutes les connexions (principal + mesh),
+// pour réactiver l'envoi vidéo partout après un niveau 0 (audio seul).
+async function applyQualityAll() {
+  if (typeof qc === 'undefined' || typeof qcApply !== 'function') return;
+  const pcs = [];
+  if (currentCall && currentCall.peerConnection) pcs.push(currentCall.peerConnection);
+  if (typeof meshCalls !== 'undefined') for (const c of meshCalls.values())
+    if (c.peerConnection && !pcs.includes(c.peerConnection)) pcs.push(c.peerConnection);
+  for (const pc of pcs) { qc.applied = ''; try { await qcApply(pc); } catch (_) {} }
 }
 
 // Micro + caméra : la caméra est tentée d'abord; un échec vidéo n'empêche pas l'appel audio.
@@ -816,9 +838,17 @@ async function toggleMic() {
   }
 }
 
+let camBusy = false;
 async function toggleCam() {
-  if (!localStream) return;
-  const track = realVideoTrack();
+  if (!localStream || camBusy) return;
+  let track = realVideoTrack();
+  if (track && track.readyState === 'ended') {
+    // Caméra débranchée ou permission révoquée : on jette la piste morte
+    // et on retente une acquisition propre ci-dessous.
+    localStream.removeTrack(track);
+    track = null;
+    isCamOn = false;
+  }
   if (track) {
     isCamOn = !isCamOn;
     track.enabled = isCamOn;
@@ -828,8 +858,7 @@ async function toggleCam() {
     if (isCamOn && typeof qc !== 'undefined') {
       if (qc.level === 0) qc.level = 1;
       qc.applied = '';
-      const pc = currentCall && currentCall.peerConnection;
-      if (pc && typeof qcApply === 'function') qcApply(pc).catch(() => {});
+      applyQualityAll().catch(() => {});
       if (typeof sendVq === 'function') sendVq();
     }
     sendCamState();
@@ -842,13 +871,13 @@ async function toggleCam() {
     dbg(msg); showMediaToast(msg); return;
   }
   let cameraStream;
+  camBusy = true;
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } }
     });
     const newTrack = cameraStream.getVideoTracks()[0];
     if (!newTrack) throw new Error('Le navigateur n’a fourni aucune piste vidéo.');
-    const pc = currentCall && currentCall.peerConnection;
     await replaceTrackOnAllSenders('video', newTrack);
     if (placeholderVideoTrack) {
       localStream.removeTrack(placeholderVideoTrack);
@@ -864,7 +893,7 @@ async function toggleCam() {
     if (typeof qc !== 'undefined') {
       if (qc.level === 0) { qc.level = 1; qc.good = qc.bad = 0; }
       qc.applied = '';
-      if (typeof qcApply === 'function') await qcApply(pc);
+      await applyQualityAll();
       if (typeof sendVq === 'function') sendVq();
     }
     hideMediaToast();
@@ -876,6 +905,8 @@ async function toggleCam() {
     const msg = mediaErrorMessage(e);
     dbg('Activation caméra impossible : ' + msg);
     showMediaToast(msg + ' Vous restez dans l’appel ; réessayez avec le bouton Caméra.');
+  } finally {
+    camBusy = false;
   }
 }
 
@@ -941,26 +972,22 @@ async function setQuality(q) {
 
   if (!currentCall || !localStream) return;
 
-  // Si audio only : couper la vidéo
+  // Si audio only : couper la vidéo sans détruire la piste ni le sender,
+  // sinon le bouton Caméra ne peut plus jamais la réactiver.
   if (q === 'audio') {
-    const vt = localStream.getVideoTracks()[0];
-    if (vt) {
-      vt.stop();
-      localStream.removeTrack(vt);
-    }
-    const sender = currentCall.peerConnection
-      .getSenders()
-      .find(s => s.track && s.track.kind === 'video');
-    if (sender) await sender.replaceTrack(null);
+    const vt = realVideoTrack();
+    if (vt) vt.enabled = false;
+    isCamOn = false;
     $('local').style.display = 'none';
     $('selfAvatar').style.display = 'flex';
     $('btnCam').classList.add('off');
+    sendCamState();
     return;
   }
 
   // Sinon : appliquer les nouvelles contraintes
-  const p = QUALITY_PRESETS[q];
-  const vt = localStream.getVideoTracks()[0];
+  const p = QUALITY_PRESETS[q] || QUALITY_PRESETS.low;
+  const vt = realVideoTrack();
 
   if (vt) {
     try {
@@ -982,31 +1009,32 @@ async function setQuality(q) {
 }
 
 async function replaceVideoTrack(q) {
-  const p = QUALITY_PRESETS[q];
+  const p = QUALITY_PRESETS[q] || QUALITY_PRESETS.low;
+  let newStream;
   try {
-    const newStream = await navigator.mediaDevices.getUserMedia({
+    newStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: p.width }, height: { ideal: p.height }, frameRate: { ideal: p.fps } }
     });
     const newTrack = newStream.getVideoTracks()[0];
+    if (!newTrack) throw new Error('Le navigateur n’a fourni aucune piste vidéo.');
 
-    if (currentCall) {
-      const sender = currentCall.peerConnection
-        .getSenders()
-        .find(s => s.track && s.track.kind === 'video');
-      if (sender) await sender.replaceTrack(newTrack);
-    }
+    await replaceTrackOnAllSenders('video', newTrack);
 
-    // Swap dans le flux local
-    const old = localStream.getVideoTracks()[0];
-    if (old) { old.stop(); localStream.removeTrack(old); }
+    // Swap dans le flux local (ancienne piste réelle et réservation comprises)
+    localStream.getVideoTracks().forEach(t => { localStream.removeTrack(t); t.stop(); });
+    placeholderVideoTrack = null;
     localStream.addTrack(newTrack);
+    newTrack.enabled = true;
     $('local').srcObject = localStream;
     $('local').style.display = 'block';
     $('selfAvatar').style.display = 'none';
     $('btnCam').classList.remove('off');
     isCamOn = true;
+    sendCamState();
   } catch (e) {
+    if (newStream) newStream.getTracks().forEach(t => t.stop());
     console.error('Impossible de recréer la track vidéo', e);
+    showMediaToast(mediaErrorMessage(e) + ' Vous restez dans l’appel ; réessayez avec le bouton Caméra.');
   }
 }
 
@@ -1060,7 +1088,7 @@ function toggleDataSaver() {
 
 // ---- Partage d'écran ----
 async function toggleScreen() {
-  if (!currentCall) return alert('Attendez qu\'un participant rejoigne.');
+  if (!currentCall) { showMediaToast('Attendez qu’un participant rejoigne pour partager votre écran.'); return; }
   if (!isScreenSharing) {
     try {
       screenStream = await navigator.mediaDevices.getDisplayMedia({
@@ -1274,7 +1302,7 @@ async function switchDevice(kind) {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
     const list = devices.filter(d => d.kind === kind);
-    if (!list.length) return alert('Aucun périphérique.');
+    if (!list.length) { showMediaToast('Aucun périphérique de ce type n’a été trouvé.'); return; }
     const choice = prompt(
       'Choisissez un périphérique :\n' +
       list.map((d, i) => `${i + 1}. ${d.label || 'Sans nom'}`).join('\n')
@@ -1291,12 +1319,7 @@ async function switchDevice(kind) {
       ? newStream.getAudioTracks()[0]
       : newStream.getVideoTracks()[0];
 
-    if (currentCall) {
-      const sender = currentCall.peerConnection
-        .getSenders()
-        .find(s => s.track && s.track.kind === newTrack.kind);
-      if (sender) await sender.replaceTrack(newTrack);
-    }
+    await replaceTrackOnAllSenders(newTrack.kind, newTrack);
 
     const old = (kind === 'audioinput'
       ? localStream.getAudioTracks()
@@ -1313,7 +1336,7 @@ async function switchDevice(kind) {
     }
   } catch (e) {
     console.error(e);
-    alert('Impossible de changer de périphérique.');
+    showMediaToast('Impossible de changer de périphérique. Vérifiez les autorisations puis réessayez.');
   }
 }
 
@@ -1321,12 +1344,13 @@ async function switchDevice(kind) {
 let facing = 'user';
 async function flipCamera() {
   $('menu').classList.remove('show');
-  if (!localStream || !localStream.getVideoTracks()[0]) {
-    return alert('Activez d\'abord la caméra (mode audio uniquement).');
+  if (!localStream || !realVideoTrack()) {
+    showMediaToast('Activez d’abord la caméra avec le bouton Caméra, puis changez de caméra.');
+    return;
   }
   const next = facing === 'user' ? 'environment' : 'user';
   const p = QUALITY_PRESETS[quality] || QUALITY_PRESETS.low;
-  const old = localStream.getVideoTracks()[0];
+  const old = realVideoTrack();
   try {
     old.stop(); // un mobile ne peut souvent pas ouvrir deux caméras à la fois
     const s = await navigator.mediaDevices.getUserMedia({
@@ -1339,11 +1363,7 @@ async function flipCamera() {
     });
     const t = s.getVideoTracks()[0];
     t.enabled = isCamOn;
-    if (currentCall) {
-      const sender = currentCall.peerConnection.getSenders()
-        .find(x => x.track && x.track.kind === 'video');
-      if (sender) await sender.replaceTrack(t);
-    }
+    await replaceTrackOnAllSenders('video', t);
     localStream.removeTrack(old);
     localStream.addTrack(t);
     $('local').srcObject = localStream;
@@ -1351,7 +1371,7 @@ async function flipCamera() {
   } catch (e) {
     console.error(e);
     await replaceVideoTrack(quality);   // on récupère la caméra précédente
-    alert('Impossible de changer de caméra.');
+    showMediaToast('Impossible de changer de caméra. Votre caméra précédente a été réactivée si possible.');
   }
 }
 
