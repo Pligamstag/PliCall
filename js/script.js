@@ -25,6 +25,8 @@ let myName = 'Anonyme';
 let remoteName = 'Correspondant';
 let localStream = null;
 let placeholderVideoTrack = null; // piste de réservation pour permettre replaceTrack sans renégociation PeerJS
+let placeholderAudioTrack = null; // idem pour le micro : rejoindre sans micro, l'activer ensuite
+let lastMediaError = null;
 let screenStream = null;
 let roomCode = null;
 let createdRoomCode = null; // dernier code créé ici, conservé après un échec pour pouvoir réessayer
@@ -107,26 +109,32 @@ function normalizeRoomCode(value) {
 function isValidRoomCode(code) {
   return /^[A-Z0-9]{6}$/.test(code || '');
 }
+function showJoinError(msg) {
+  const st = $('status');
+  if (st) { st.textContent = msg; st.classList.add('join-error'); }
+}
+function clearJoinError() {
+  const st = $('status');
+  if (st) { st.textContent = ''; st.classList.remove('join-error'); }
+}
 function showCodeError() {
   const input = $('code');
   if (input) { input.focus(); input.select(); }
-  alert('Code invalide : saisissez les 6 caractères du code de la réunion (lettres et chiffres uniquement).');
+  showJoinError('Code invalide : saisissez les 6 caractères du code de la réunion (lettres et chiffres uniquement).');
 }
 
 function createRoom() {
   const name = $('name').value.trim();
-  if (!name) { $('name').focus(); return alert('Veuillez saisir un pseudo.'); }
-  const existing = normalizeRoomCode(createdRoomCode || $('code_out').textContent);
-  if (isValidRoomCode(existing) && !$('inviteBox').classList.contains('hidden')) {
-    const ok = confirm('Un code a déjà été créé : ' + existing + '.\n\nGénérer un nouveau code ? L’ancien lien d’invitation ne permettra plus de rejoindre cette réunion.');
-    if (!ok) return;
-  }
+  if (!name) { $('name').focus(); return showJoinError('Veuillez saisir un pseudo pour créer la réunion.'); }
+  clearJoinError();
   roomCode = generateCode();
   createdRoomCode = roomCode;
   isHost = true;
   $('code_out').textContent = roomCode;
   $('code').value = roomCode;
-  $('inviteBox').classList.remove('hidden');
+  // Comme Jitsi/Meet : créer mène directement dans l'appel.
+  // Le lien d'invitation se copie ensuite avec le bouton « Inviter » de l'appel.
+  enterCall();
 }
 
 function generateCode() {
@@ -136,16 +144,17 @@ function generateCode() {
 function copyCode() {
   const code = roomCode || $('code_out').textContent;
   navigator.clipboard.writeText(code)
-    .then(() => alert('Code copié : ' + code))
-    .catch(() => alert('Copie impossible. Vous pouvez copier le code manuellement.'));
+    .then(() => { const h = $('copyHint'); if (h) { h.textContent = '✓ Lien d\'invitation copié'; h.classList.remove('hidden'); } })
+    .catch(() => showJoinError('Copie impossible. Vous pouvez copier le code manuellement : ' + code));
 }
 
 function joinRoom() {
   const name = $('name').value.trim();
   if (!name) {
     $('name').focus();
-    return alert('Veuillez saisir votre pseudo avant de rejoindre.');
+    return showJoinError('Veuillez saisir votre pseudo avant de rejoindre.');
   }
+  clearJoinError();
   const code = normalizeRoomCode($('code').value);
   if (!isValidRoomCode(code)) return showCodeError();
   $('code').value = code;
@@ -164,8 +173,9 @@ async function enterCall() {
   const name = $('name').value.trim();
   if (!name) {
     $('name').focus();
-    return alert('Veuillez saisir un pseudo.');
+    return showJoinError('Veuillez saisir un pseudo.');
   }
+  clearJoinError();
   roomCode = normalizeRoomCode(roomCode);
   if (!isValidRoomCode(roomCode)) return showCodeError();
   if (isHost) createdRoomCode = roomCode; else lastJoinCode = roomCode;
@@ -177,9 +187,11 @@ async function enterCall() {
   $('selfAvatar').textContent = name[0];
   $('roomLabel').textContent = 'Code : ' + roomCode;
 
-  // Récupérer qualité choisie à l'accueil
+  // Choix à l'accueil (lobby) : micro et/ou caméra coupés dès l'entrée, comme Jitsi/Meet.
   const q = $('quality') ? $('quality').value : 'low';
-  quality = ($('audioOnly') && $('audioOnly').checked) ? 'audio' : q;
+  const wantCam = !($('audioOnly') && $('audioOnly').checked);
+  const wantMic = !($('micOff') && $('micOff').checked);
+  quality = wantCam ? q : 'audio';
 
   // Stopper l'aperçu
   if (window._previewStream) {
@@ -191,56 +203,37 @@ async function enterCall() {
   $('call').classList.add('active');
   updateNetBadge();
 
-  // Acquérir le flux réel
-  try {
-    localStream = await getLocalMedia();
-    // PeerJS n'offre pas d'API publique de renégociation après call()/answer().
-    // Réserver une piste vidéo dès l'offre permet d'ajouter ensuite la vraie caméra avec replaceTrack.
-    if (!localStream.getVideoTracks().length) {
-      placeholderVideoTrack = createPlaceholderVideoTrack();
-      if (placeholderVideoTrack) localStream.addTrack(placeholderVideoTrack);
-      isCamOn = false;
-    } else {
-      placeholderVideoTrack = null;
-      isCamOn = true;
-    }
-    $('local').srcObject = localStream;
-    $('selfAvatar').style.display = 'none';
-    dbg('Micro/caméra OK (' + localStream.getTracks().filter(t => t !== placeholderVideoTrack).map(t => t.kind).join('+') + (placeholderVideoTrack ? '; vidéo à activer' : '') + ')');
-    keepAwake();
-
-    // Détecter une caméra qui ne renvoie aucune image (déjà utilisée ailleurs, masquée…)
-    const camTrack = localStream.getVideoTracks().find(t => t !== placeholderVideoTrack);
-    if (camTrack) {
-      console.log('Caméra :', camTrack.label, camTrack.getSettings());
-      const warn = () => {
-        $('selfLabel').textContent = myName + ' — caméra sans image (déjà utilisée ?)';
-        $('selfAvatar').style.display = 'flex';
-      };
-      camTrack.onmute = warn;
-      camTrack.onunmute = () => {
-        $('selfLabel').textContent = myName;
-        if (isCamOn) $('selfAvatar').style.display = 'none';
-      };
-      if (camTrack.muted) warn();
-    } else {
-      // Audio seul pour l'instant ; la piste réservée rendra l'activation à la demande possible.
-      isCamOn = false;
-      $('local').style.display = 'none';
+  // Acquérir le flux réel. Un refus micro/caméra ne bloque JAMAIS l'entrée :
+  // on entre en mode écoute/chat, activation possible ensuite via les boutons.
+  lastMediaError = null;
+  localStream = await getLocalMedia(wantMic, wantCam);
+  ensurePlaceholderTracks(localStream);
+  isMicOn = !!realAudioTrack();
+  isCamOn = !!realVideoTrack();
+  $('local').srcObject = localStream;
+  $('local').style.display = isCamOn ? 'block' : 'none';
+  $('selfAvatar').style.display = isCamOn ? 'none' : 'flex';
+  $('btnMic').classList.toggle('off', !isMicOn);
+  $('btnCam').classList.toggle('off', !isCamOn);
+  dbg('Entrée dans l\'appel (micro ' + (isMicOn ? 'actif' : 'coupé') + ', caméra ' + (isCamOn ? 'active' : 'coupée') + ')');
+  keepAwake();
+  const camTrack = realVideoTrack();
+  if (camTrack) {
+    const warn = () => {
+      $('selfLabel').textContent = myName + ' — caméra sans image (déjà utilisée ?)';
       $('selfAvatar').style.display = 'flex';
-      $('btnCam').classList.add('off');
-    }
-
-    if (quality === 'audio') {
-      $('local').style.display = 'none';
-      $('selfAvatar').style.display = 'flex';
-      $('btnCam').classList.add('off');
-    }
-  } catch (err) {
-    dbg('Accès aux médias impossible : ' + mediaErrorMessage(err));
-    showMediaToast(mediaErrorMessage(err));
-    hangup();
-    return;
+    };
+    camTrack.onmute = warn;
+    camTrack.onunmute = () => {
+      $('selfLabel').textContent = myName;
+      if (isCamOn) $('selfAvatar').style.display = 'none';
+    };
+    if (camTrack.muted) warn();
+  }
+  if (lastMediaError) {
+    showMediaToast(lastMediaError + ' Vous êtes quand même dans l\'appel : vous pouvez écouter et utiliser le chat. Activez le micro ou la caméra avec les boutons du bas quand vous voulez.');
+  } else if (!isMicOn && !isCamOn) {
+    showMediaToast('Vous avez rejoint micro et caméra coupés. Vous pouvez écouter et utiliser le chat ; activez le micro ou la caméra avec les boutons du bas quand vous voulez.');
   }
 
   startPeer(false);
@@ -402,7 +395,7 @@ function startPeer(relayOnly, peerIdRetry = 0) {
 // Messages compréhensibles pour les erreurs de capture audio/vidéo.
 function mediaErrorMessage(e) {
   const n = e && e.name;
-  if (n === 'NotAllowedError' || n === 'PermissionDeniedError') return 'Permission caméra/micro refusée. Autorisez la caméra dans les réglages du navigateur et réessayez.';
+  if (n === 'NotAllowedError' || n === 'PermissionDeniedError') return 'Permission micro/caméra refusée. Autorisez-les dans les réglages du navigateur (icône à gauche de la barre d\'adresse) puis réessayez avec les boutons Micro/Caméra.';
   if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'Caméra ou micro introuvable. Vérifiez le branchement et le périphérique sélectionné.';
   if (n === 'NotReadableError' || n === 'TrackStartError') return 'Caméra indisponible ou utilisée par une autre application. Fermez les autres applications qui l’utilisent puis réessayez.';
   if (n === 'OverconstrainedError' || n === 'ConstraintNotSatisfiedError') return 'La caméra ne prend pas en charge les réglages demandés. Réessayez ou choisissez une autre caméra.';
@@ -411,16 +404,24 @@ function mediaErrorMessage(e) {
 }
 
 function showMediaToast(message) {
+  // Message persistant (pas un toast éphémère) : il reste jusqu'à fermeture manuelle.
   let t = $('mediaToast');
   if (!t) {
     t = document.createElement('div'); t.id = 'mediaToast';
-    t.style.cssText = 'position:fixed;z-index:9999;left:50%;bottom:110px;transform:translateX(-50%);max-width:min(92vw,560px);padding:12px 16px;border-radius:12px;background:#321f29;color:#fff;border:1px solid #ff8a8a;box-shadow:0 8px 30px #0008;font:500 14px/1.45 system-ui;text-align:center';
+    t.setAttribute('role', 'alert');
+    t.style.cssText = 'position:fixed;z-index:9999;left:50%;bottom:110px;transform:translateX(-50%);max-width:min(92vw,560px);padding:12px 44px 12px 16px;border-radius:12px;background:#321f29;color:#fff;border:1px solid #ff8a8a;box-shadow:0 8px 30px #0008;font:500 14px/1.45 system-ui;text-align:center';
+    const txt = document.createElement('span'); txt.id = 'mediaToastText';
+    const close = document.createElement('button');
+    close.type = 'button'; close.textContent = '✕'; close.setAttribute('aria-label', 'Fermer ce message');
+    close.style.cssText = 'position:absolute;top:6px;right:6px;padding:4px 10px;background:transparent;color:#fff';
+    close.onclick = () => { t.style.display = 'none'; };
+    t.append(txt, close);
     document.body.appendChild(t);
   }
-  t.textContent = message; t.style.display = 'block';
-  clearTimeout(showMediaToast.timer);
-  showMediaToast.timer = setTimeout(() => { t.style.display = 'none'; }, 7000);
+  $('mediaToastText').textContent = message;
+  t.style.display = 'block';
 }
+function hideMediaToast() { const t = $('mediaToast'); if (t) t.style.display = 'none'; }
 
 // Piste noire locale: elle est incluse dans l'offre initiale uniquement pour réserver
 // le m-line vidéo. Elle est remplacée par la caméra réelle à la demande.
@@ -437,20 +438,83 @@ function createPlaceholderVideoTrack() {
   } catch (e) { console.warn('Réservation de la piste vidéo impossible', e); return null; }
 }
 
-// Micro + caméra : la caméra est tentée d'abord; un échec vidéo n'empêche pas l'appel audio.
-async function getLocalMedia() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    throw new Error('connexion non sécurisée : le site doit être ouvert en HTTPS');
-  }
-  if (quality === 'audio') return navigator.mediaDevices.getUserMedia(getConstraintsForQuality('audio'));
+// Piste audio silencieuse de réservation, même rôle que la piste vidéo noire :
+// elle réserve le m-line audio pour activer le vrai micro plus tard sans renégociation.
+function createPlaceholderAudioTrack() {
   try {
-    return await navigator.mediaDevices.getUserMedia(getConstraintsForQuality(quality));
-  } catch (e) {
-    dbg('Caméra indisponible au démarrage : ' + mediaErrorMessage(e));
-    showMediaToast(mediaErrorMessage(e) + ' L’appel continue en audio ; le bouton Caméra permet de réessayer.');
-    console.warn('Caméra indisponible, passage en audio seul :', e);
-    return await navigator.mediaDevices.getUserMedia(getConstraintsForQuality('audio'));
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    const ctx = new AC();
+    const dest = ctx.createMediaStreamDestination();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    osc.connect(gain); gain.connect(dest); osc.start();
+    const track = dest.stream.getAudioTracks()[0];
+    if (track) { track._pliPlaceholder = true; track._pliAudioCtx = ctx; track._pliOsc = osc; }
+    return track || null;
+  } catch (e) { console.warn('Réservation de la piste audio impossible', e); return null; }
+}
+function realAudioTrack() {
+  return localStream ? localStream.getAudioTracks().find(t => t !== placeholderAudioTrack && !t._pliPlaceholder) : null;
+}
+function realVideoTrack() {
+  return localStream ? localStream.getVideoTracks().find(t => t !== placeholderVideoTrack && !t._pliPlaceholder) : null;
+}
+// Garantit une piste audio ET une piste vidéo (réelles ou de réservation) dans le flux
+// envoyé aux autres, pour que micro/caméra soient activables à tout moment.
+function ensurePlaceholderTracks(stream) {
+  if (!stream.getAudioTracks().length) {
+    placeholderAudioTrack = createPlaceholderAudioTrack();
+    if (placeholderAudioTrack) stream.addTrack(placeholderAudioTrack);
   }
+  if (!stream.getVideoTracks().length) {
+    placeholderVideoTrack = createPlaceholderVideoTrack();
+    if (placeholderVideoTrack) stream.addTrack(placeholderVideoTrack);
+  }
+}
+// Remplace une piste sur toutes les connexions (appel principal + mesh), si elles existent.
+async function replaceTrackOnAllSenders(kind, track) {
+  const senders = [];
+  const collect = (call) => {
+    const pc = call && call.peerConnection;
+    if (pc) pc.getSenders().forEach(x => { if (x.track && x.track.kind === kind && !senders.includes(x)) senders.push(x); });
+  };
+  collect(currentCall);
+  if (typeof meshCalls !== 'undefined') for (const c of meshCalls.values()) collect(c);
+  for (const sender of senders) await sender.replaceTrack(track);
+  return senders.length;
+}
+
+// Micro + caméra : la caméra est tentée d'abord; un échec vidéo n'empêche pas l'appel audio.
+// Ne lève jamais : en cas de refus/absence de micro ou de caméra, renvoie ce qui
+// est disponible (éventuellement un flux vide) et note l'erreur dans lastMediaError.
+// L'entrée dans l'appel n'est donc jamais bloquée par les permissions.
+async function getLocalMedia(wantMic = true, wantCam = true) {
+  if (!wantMic && !wantCam) return new MediaStream();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    lastMediaError = 'Micro/caméra indisponibles : cette page doit être ouverte en HTTPS.';
+    return new MediaStream();
+  }
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  const video = getConstraintsForQuality(quality === 'audio' ? 'low' : quality).video;
+  const attempts = [];
+  if (wantMic && wantCam) attempts.push({ audio, video }, { audio }, { video });
+  else if (wantMic) attempts.push({ audio });
+  else attempts.push({ video });
+  let firstError = null;
+  for (const constraints of attempts) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      if (firstError) lastMediaError = mediaErrorMessage(firstError);
+      return stream;
+    } catch (e) {
+      if (!firstError) firstError = e;
+      dbg('Capture ' + Object.keys(constraints).join('+') + ' impossible : ' + mediaErrorMessage(e));
+    }
+  }
+  lastMediaError = mediaErrorMessage(firstError);
+  return new MediaStream();
 }
 
 // Invité : si la connexion directe n'aboutit pas, on retente tout via le relais sécurisé
@@ -702,18 +766,59 @@ function attachRemote(call) {
 // ============================================================
 // 4. CONTRÔLES
 // ============================================================
-function toggleMic() {
+async function toggleMic() {
   if (!localStream) return;
-  const t = localStream.getAudioTracks()[0];
-  if (!t) return;
-  isMicOn = !isMicOn;
-  t.enabled = isMicOn;
-  $('btnMic').classList.toggle('off', !isMicOn);
+  const t = realAudioTrack();
+  if (t) {
+    isMicOn = !isMicOn;
+    t.enabled = isMicOn;
+    $('btnMic').classList.toggle('off', !isMicOn);
+    if (typeof sendMicState === 'function') sendMicState();
+    if (typeof updateMicIndicators === 'function') updateMicIndicators();
+    return;
+  }
+  // Pas de vrai micro (refusé/absent/coupé à l'entrée) : le demander maintenant.
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showMediaToast('Accès micro indisponible : cette page doit être ouverte en HTTPS. Vous pouvez continuer à écouter et utiliser le chat.');
+    return;
+  }
+  let micStream;
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+    const newTrack = micStream.getAudioTracks()[0];
+    if (!newTrack) throw new Error('Le navigateur n’a fourni aucune piste audio.');
+    await replaceTrackOnAllSenders('audio', newTrack);
+    if (placeholderAudioTrack) {
+      localStream.removeTrack(placeholderAudioTrack);
+      try { placeholderAudioTrack._pliOsc && placeholderAudioTrack._pliOsc.stop(); } catch (_) {}
+      try { placeholderAudioTrack._pliAudioCtx && placeholderAudioTrack._pliAudioCtx.close(); } catch (_) {}
+      placeholderAudioTrack.stop(); placeholderAudioTrack = null;
+    }
+    localStream.addTrack(newTrack);
+    newTrack.enabled = true;
+    isMicOn = true;
+    $('btnMic').classList.remove('off');
+    hideMediaToast();
+    dbg('Micro activé à la demande : ' + (newTrack.label || 'périphérique audio'));
+    if (typeof sendMicState === 'function') sendMicState();
+    if (typeof updateMicIndicators === 'function') updateMicIndicators();
+  } catch (e) {
+    if (micStream) micStream.getTracks().forEach(t => t.stop());
+    isMicOn = false;
+    $('btnMic').classList.add('off');
+    const msg = mediaErrorMessage(e);
+    dbg('Activation micro impossible : ' + msg);
+    showMediaToast(msg + ' Vous restez dans l’appel en mode écoute/chat.');
+    if (typeof sendMicState === 'function') sendMicState();
+    if (typeof updateMicIndicators === 'function') updateMicIndicators();
+  }
 }
 
 async function toggleCam() {
   if (!localStream) return;
-  const track = localStream.getVideoTracks().find(t => t !== placeholderVideoTrack);
+  const track = realVideoTrack();
   if (track) {
     isCamOn = !isCamOn;
     track.enabled = isCamOn;
@@ -744,12 +849,7 @@ async function toggleCam() {
     const newTrack = cameraStream.getVideoTracks()[0];
     if (!newTrack) throw new Error('Le navigateur n’a fourni aucune piste vidéo.');
     const pc = currentCall && currentCall.peerConnection;
-    const sender = pc && pc.getSenders().find(s => s.track && s.track.kind === 'video');
-    if (currentCall && !sender) {
-      newTrack.stop();
-      throw new Error('La connexion ne possède pas de piste vidéo négociée. Quittez puis rejoignez l’appel et réessayez.');
-    }
-    if (sender) await sender.replaceTrack(newTrack);
+    await replaceTrackOnAllSenders('video', newTrack);
     if (placeholderVideoTrack) {
       localStream.removeTrack(placeholderVideoTrack);
       placeholderVideoTrack.stop(); placeholderVideoTrack = null;
@@ -767,6 +867,7 @@ async function toggleCam() {
       if (typeof qcApply === 'function') await qcApply(pc);
       if (typeof sendVq === 'function') sendVq();
     }
+    hideMediaToast();
     dbg('Caméra activée à la demande : ' + (newTrack.label || 'périphérique vidéo'));
     sendCamState();
     $('local').play().catch(() => {});
@@ -774,7 +875,7 @@ async function toggleCam() {
     if (cameraStream) cameraStream.getTracks().forEach(t => t.stop());
     const msg = mediaErrorMessage(e);
     dbg('Activation caméra impossible : ' + msg);
-    showMediaToast(msg);
+    showMediaToast(msg + ' Vous restez dans l’appel ; réessayez avec le bouton Caméra.');
   }
 }
 
@@ -1304,7 +1405,14 @@ function hangup() {
   $('remoteAvatar').textContent = '?';
   $('remoteAvatar').style.display = 'flex';
   if (localStream) localStream.getTracks().forEach(t => t.stop());
+  if (placeholderAudioTrack) {
+    try { placeholderAudioTrack._pliOsc && placeholderAudioTrack._pliOsc.stop(); } catch (_) {}
+    try { placeholderAudioTrack._pliAudioCtx && placeholderAudioTrack._pliAudioCtx.close(); } catch (_) {}
+  }
   placeholderVideoTrack = null;
+  placeholderAudioTrack = null;
+  lastMediaError = null;
+  hideMediaToast();
   if (screenStream) screenStream.getTracks().forEach(t => t.stop());
 
   currentCall = null;
@@ -1377,6 +1485,10 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!$('inviteBox').classList.contains('hidden') && isValidRoomCode(createdRoomCode)) { roomCode = createdRoomCode; isHost = true; enterCall(); }
     else if (normalizeRoomCode(codeInput && codeInput.value)) joinRoom();
     else createRoom();
+  });
+  if (codeInput) codeInput.addEventListener('input', () => {
+    const filtered = normalizeRoomCode(codeInput.value).replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if (codeInput.value !== filtered) codeInput.value = filtered;
   });
   if (codeInput) codeInput.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing) return;

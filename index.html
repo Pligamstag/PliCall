@@ -7,7 +7,7 @@
 <meta name="description" content="Pli Call : visioconférence simple avec appel vidéo, partage d’écran, chat et invitations par lien.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 48 48%22%3E%3Crect width=%2248%22 height=%2248%22 rx=%2214%22 fill=%22%237c5cff%22/%3E%3Cpath d=%22M15 36V13h10a7.5 7.5 0 0 1 0 15h-5%22 fill=%22none%22 stroke=%22white%22 stroke-width=%224.5%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
 <title>Pli Call — Visioconférence légère</title>
-<link rel="stylesheet" href="css/style.css?v=12">
+<link rel="stylesheet" href="css/style.css?v=13">
 <link rel="stylesheet" href="css/layout.css?v=3">
 <link rel="stylesheet" href="css/call-ui.css?v=6">
 </head>
@@ -81,10 +81,14 @@
       <div class="divider"><span>ou</span></div>
 
       <label class="field"><span class="muted">Code de la réunion</span>
-        <input id="code" placeholder="Ex : AB12CD" autocomplete="off" maxlength="8" autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-describedby="codeHint"><span class="muted" id="codeHint">6 caractères : lettres et chiffres.</span></label>
+        <input id="code" placeholder="Ex : AB12CD" autocomplete="off" maxlength="6" autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-describedby="codeHint"><span class="muted" id="codeHint">6 caractères : lettres et chiffres.</span></label>
       <button class="btn" onclick="joinRoom()"><svg class="ic"><use href="#i-link"/></svg> Rejoindre une réunion</button>
 
-      <label class="audio-only"><input type="checkbox" id="audioOnly"> <span>Rejoindre sans caméra <span class="muted">(audio seul, caméra activable ensuite)</span></span></label>
+      <div class="join-toggles">
+        <label class="audio-only"><input type="checkbox" id="micOff"> <span>Rejoindre micro coupé</span></label>
+        <label class="audio-only"><input type="checkbox" id="audioOnly"> <span>Rejoindre sans caméra</span></label>
+      </div>
+      <p class="muted join-hint">Micro et caméra coupés, ou permissions refusées : vous entrez quand même, vous pouvez écouter et utiliser le chat, puis activer le micro ou la caméra dans l’appel.</p>
       <div id="status" class="muted" role="status" aria-live="polite"></div>
       <a href="#" class="muted center" onclick="showDiag(); return false;">Diagnostic de connexion</a>
       <div class="quality-hint"><b>Mode basse connexion activé</b><br><span class="muted">Audio prioritaire, vidéo allégée automatiquement.</span></div>
@@ -192,7 +196,7 @@
 
 <script src="js/peerjs.min.js?v=7"></script>
 <script src="js/zip-core.js?v=2"></script>
-<script src="js/script.js?v=22"></script>
+<script src="js/script.js?v=23"></script>
 <script src="js/extras.js?v=6"></script>
   <script src="js/quality.js?v=7"></script>
 <script src="js/call-ui.js?v=8"></script>
