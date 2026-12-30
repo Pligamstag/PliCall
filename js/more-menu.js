@@ -85,7 +85,7 @@
     navigator.mediaDevices.getUserMedia = function (constraints) {
       if (constraints && constraints.audio) {
         const audio = constraints.audio === true ? {} : { ...constraints.audio };
-        if (audio.noiseSuppression === undefined) audio.noiseSuppression = noiseOn;
+        audio.noiseSuppression = noiseOn; // préférence toujours prioritaire
         constraints = { ...constraints, audio };
       }
       return orig(constraints);
@@ -237,6 +237,9 @@
     if (typeof isScreenSharing !== 'undefined' && isScreenSharing) {
       toast(L('Arrêtez d’abord le partage d’écran.', 'Stop screen sharing first.')); return;
     }
+    if (window.__pliHardening && window.__pliHardening.isAudioSharing()) {
+      toast(L('Arrêtez d’abord le partage audio.', 'Stop audio sharing first.')); return;
+    }
     if (!callList().length) {
       toast(L('Attendez qu’un participant rejoigne pour partager une vidéo.',
               'Wait for a participant to join before sharing a video.')); return;
@@ -338,12 +341,13 @@
     const canvas = document.createElement('canvas');
     canvas.width = 1280; canvas.height = 720;
     const stream = canvas.captureStream(15);
-    let actx = null;
+    let actx = null, recDest = null;
+    const recSources = new Set();
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       actx = new AC();
-      const dest = actx.createMediaStreamDestination();
-      const sources = new Set();
+      const dest = actx.createMediaStreamDestination(); recDest = dest;
+      const sources = recSources;
       document.querySelectorAll('#stage .tile video').forEach(v => { if (v.srcObject) sources.add(v.srcObject); });
       if (typeof localStream !== 'undefined' && localStream) sources.add(localStream);
       let anyAudio = false;
@@ -373,13 +377,23 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       toast(L('Enregistrement téléchargé sur votre appareil.', 'Recording downloaded to your device.'));
     };
-    recorder = { rec, chunks, canvas, ctx: actx, startedAt: Date.now(), raf: 0, timer: null };
+    recorder = { rec, chunks, canvas, ctx: actx, startedAt: Date.now(), raf: 0, timer: null, dest: recDest, sources: recSources };
     const loop = () => { if (!recorder) return; drawComposite(canvas); recorder.raf = requestAnimationFrame(loop); };
     loop();
     rec.start(1000);
     const badge = recBadge(true, true);
     const tick = () => {
       if (!recorder || !badge) return;
+      // Arrivant tardif : ajouter sa voix au mixage en cours.
+      if (recorder.ctx && recorder.dest) {
+        document.querySelectorAll('#stage .tile video').forEach(v => {
+          const s = v.srcObject;
+          if (s && !recorder.sources.has(s) && s.getAudioTracks && s.getAudioTracks().length) {
+            recorder.sources.add(s);
+            try { recorder.ctx.createMediaStreamSource(s).connect(recorder.dest); } catch (_) {}
+          }
+        });
+      }
       const s = Math.floor((Date.now() - recorder.startedAt) / 1000);
       badge.textContent = '● REC ' + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
     };
@@ -406,7 +420,16 @@
   // Avis aux participants : enregistrement / partage vidéo d'un autre
   if (typeof handleRoomData === 'function') {
     const _handle = handleRoomData;
+    const noticeAt = {};
     handleRoomData = function (d, conn) {
+      if (d && (d.type === 'recording' || d.type === 'video-share')) {
+        const t = Date.now();
+        if (t - (noticeAt[d.type] || 0) < 3000) {
+          if (d.type === 'recording') recBadge(!!d.value, false);
+          return;
+        }
+        noticeAt[d.type] = t;
+      }
       if (d && d.type === 'recording') {
         recBadge(!!d.value, false);
         toast(d.value
@@ -546,6 +569,15 @@
     add(ours('sounds') || item('sounds', '', () => { if (window.toggleEventSounds) window.toggleEventSounds(); }));
     add(ours('tile-layout') || item('tile-layout', '', () => { if (window.toggleTileLayout) window.toggleTileLayout(); }));
     add(ours('self-size') || item('self-size', '', () => { if (window.cycleSelfTileSize) window.cycleSelfTileSize(); }));
+    // Plein écran / raccourcis ferment aussi le menu (pas de menu derrière la modale)
+    [existing.full, existing.shortcuts].forEach(b => {
+      if (b && !b.dataset.pliCloseWrapped) {
+        b.dataset.pliCloseWrapped = '1';
+        const prev = b.onclick;
+        b.onclick = function (ev) { closeMenu(); if (prev) return prev.call(this, ev); };
+        // attribut onclick conservé : buildMenu retrouve l'entrée par ce biais
+      }
+    });
     add(heading(L('Plus d’options', 'More options')));
     add(existing.reaction);
     add(existing.hand);
@@ -576,7 +608,7 @@
     syncAria();
   }
   window.toggleMoreMenu = toggleMenu;
-  window.__pliMoreMenu = { buildMenu, refreshLabels, isRecording: () => !!recorder, noiseOn: () => noiseOn };
+  window.__pliMoreMenu = { buildMenu, refreshLabels, isRecording: () => !!recorder, noiseOn: () => noiseOn, isVideoSharing: () => !!videoShare };
 
   document.addEventListener('DOMContentLoaded', () => {
     buildMenu();

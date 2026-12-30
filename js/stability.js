@@ -16,11 +16,15 @@
 
   /* ---------- Sons d'événements : déduplication globale ---------- */
   let lastSoundAt = 0;
+  const lastSoundByKind = {};
   if (typeof playUiSound === 'function') {
     const _play = playUiSound;
     playUiSound = function (kind, detail) {
       const t = Date.now();
-      if (t - lastSoundAt < 450) return; // couches doublées : un seul son
+      // Déduplication par type seulement : un message ne doit jamais
+      // avaler le son d'une demande de jonction qui suit.
+      if (t - (lastSoundByKind[kind] || 0) < 450) return;
+      lastSoundByKind[kind] = t;
       lastSoundAt = t;
       return _play(kind, detail);
     };
@@ -32,6 +36,8 @@
     if (typeof toast === 'function') {
       toast(L('Sons des événements : ', 'Event sounds: ') + (on ? 'ON' : 'OFF'));
     }
+    // Aperçu audible au rallumage : on entend tout de suite que ça marche.
+    if (on && typeof playUiSound === 'function') { lastSoundByKind.message = 0; playUiSound('message'); }
     if (window.__pliMoreMenu) window.__pliMoreMenu.refreshLabels();
   };
 
@@ -237,6 +243,61 @@
     } catch (_) { tile.classList.remove('speaking'); }
   }
   setInterval(selfSpeakingTick, 200);
+
+  /* ---------- Qualité distante : « Audio seul / Vidéo réduite » ----------
+     Le wrapper handleData de quality.js était écrasé par call-ui.js :
+     on traite vq ici, couche presque finale, par tuile émettrice. */
+  if (typeof handleRoomData === 'function') {
+    const _handleRoomData = handleRoomData;
+    handleRoomData = function (d, conn) {
+      if (d && d.type === 'vq') {
+        try {
+          const member = d.member && typeof roomMembers !== 'undefined'
+            ? roomMembers.get(String(d.member)) : null;
+          const peerId = (member && member.peerId) || (conn && conn.peer);
+          const tile = peerId && typeof meshTiles !== 'undefined' ? meshTiles.get(peerId) : null;
+          if (tile) {
+            let tag = tile.querySelector('.quality-tag');
+            if (!tag) {
+              tag = document.createElement('span');
+              tag.className = 'quality-tag';
+              tile.append(tag);
+            }
+            if (d.audio || d.level === 0) {
+              tag.textContent = L('Audio seul : réseau trop faible', 'Audio only: weak network');
+              tag.className = 'quality-tag show bad';
+            } else if (d.level <= 2) {
+              tag.textContent = L('Vidéo réduite : réseau faible', 'Reduced video: weak network');
+              tag.className = 'quality-tag show low';
+            } else {
+              tag.className = 'quality-tag';
+              tag.textContent = '';
+            }
+          }
+          if (typeof showRemoteQuality === 'function') showRemoteQuality(d);
+        } catch (_) {}
+        return;
+      }
+      return _handleRoomData(d, conn);
+    };
+  }
+
+  if (typeof toggleScreen === 'function') {
+    const _toggleScreen = toggleScreen;
+    toggleScreen = function () {
+      const sharing = typeof isScreenSharing !== 'undefined' && isScreenSharing;
+      if (!sharing && window.__pliMoreMenu && window.__pliMoreMenu.isVideoSharing &&
+          window.__pliMoreMenu.isVideoSharing()) {
+        if (typeof toast === 'function') toast(L('Arrêtez d’abord le partage vidéo.', 'Stop video sharing first.'));
+        return;
+      }
+      if (!sharing && window.__pliHardening && window.__pliHardening.isAudioSharing()) {
+        if (typeof toast === 'function') toast(L('Arrêtez d’abord le partage audio.', 'Stop audio sharing first.'));
+        return;
+      }
+      return _toggleScreen.apply(this, arguments);
+    };
+  }
 
   document.addEventListener('DOMContentLoaded', installPhotoButton);
   if (document.readyState !== 'loading') installPhotoButton();

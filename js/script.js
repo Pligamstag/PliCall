@@ -84,10 +84,14 @@ function getConstraintsForQuality(q) {
           height: { ideal: p.height, max: 720 },
           frameRate: { ideal: p.fps, max: 30 }
         };
-  return {
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } },
-    video
-  };
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } };
+  try {
+    const micId = localStorage.getItem('pliMicId');
+    const camId = localStorage.getItem('pliCamId');
+    if (micId) audio.deviceId = { ideal: micId };
+    if (camId && video) video.deviceId = { ideal: camId };
+  } catch (_) {}
+  return { audio, video };
 }
 
 function togglePreviewCam() {
@@ -282,7 +286,7 @@ function showDiag() {
   if (!p) {
     p = document.createElement('div');
     p.id = 'diagPanel';
-    p.style.cssText = 'position:fixed;inset:0;z-index:500;background:#101114;color:#e8eaed;' +
+    p.style.cssText = 'position:fixed;inset:0;z-index:96;background:#101114;color:#e8eaed;' +
       'font:13px/1.5 ui-monospace,Consolas,monospace;padding:56px 16px 16px;overflow:auto;' +
       'white-space:pre-wrap;word-break:break-word;';
     const close = document.createElement('button');
@@ -430,7 +434,7 @@ function showMediaToast(message) {
   if (!t) {
     t = document.createElement('div'); t.id = 'mediaToast';
     t.setAttribute('role', 'alert');
-    t.style.cssText = 'position:fixed;z-index:9999;left:50%;bottom:110px;transform:translateX(-50%);max-width:min(92vw,560px);padding:12px 44px 12px 16px;border-radius:12px;background:#321f29;color:#fff;border:1px solid #ff8a8a;box-shadow:0 8px 30px #0008;font:500 14px/1.45 system-ui;text-align:center';
+    t.style.cssText = 'position:fixed;z-index:92;left:50%;bottom:110px;transform:translateX(-50%);max-width:min(92vw,560px);padding:12px 44px 12px 16px;border-radius:12px;background:#321f29;color:#fff;border:1px solid #ff8a8a;box-shadow:0 8px 30px #0008;font:500 14px/1.45 system-ui;text-align:center';
     const txt = document.createElement('span'); txt.id = 'mediaToastText';
     const close = document.createElement('button');
     close.type = 'button'; close.textContent = '✕'; close.setAttribute('aria-label', 'Fermer ce message');
@@ -1153,20 +1157,28 @@ async function stopScreenShare() {
 // ---- Sons d'interface (synthèse Web Audio, sans ressource externe) ----
 let uiAudioContext = null;
 let uiSoundsEnabled = true;
-let uiSoundVolume = 0.35;
+let uiSoundVolume = 0.5;
 try {
   uiSoundsEnabled = localStorage.getItem('pliUiSounds') !== 'false';
-  const savedVolume = Number(localStorage.getItem('pliUiSoundVolume'));
-  if (Number.isFinite(savedVolume) && savedVolume >= 0 && savedVolume <= 1) uiSoundVolume = savedVolume;
+  // Bug corrigé 30/12/2026 : Number(null) vaut 0, donc sans réglage
+  // sauvegardé le volume passait à 0 et AUCUN son d'événement ne partait.
+  const rawVolume = localStorage.getItem('pliUiSoundVolume');
+  if (rawVolume !== null) {
+    const savedVolume = Number(rawVolume);
+    if (Number.isFinite(savedVolume) && savedVolume >= 0 && savedVolume <= 1) uiSoundVolume = savedVolume;
+  }
 } catch (e) {}
 
 function unlockUiAudio() {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  if (!AudioCtx) return;
+  if (!AudioCtx) return Promise.resolve(false);
   try {
     if (!uiAudioContext) uiAudioContext = new AudioCtx();
-    if (uiAudioContext.state === 'suspended') uiAudioContext.resume().catch(() => {});
-  } catch (e) {}
+    if (uiAudioContext.state === 'suspended') {
+      return uiAudioContext.resume().then(() => uiAudioContext.state === 'running').catch(() => false);
+    }
+    return Promise.resolve(uiAudioContext.state === 'running');
+  } catch (e) { return Promise.resolve(false); }
 }
 ['pointerdown', 'keydown', 'touchstart'].forEach(type =>
   document.addEventListener(type, unlockUiAudio, { passive: true }));
@@ -1181,9 +1193,14 @@ function setUiSoundVolume(value) {
 }
 function playUiSound(kind, detail) {
   if (!uiSoundsEnabled || uiSoundVolume <= 0) return;
-  unlockUiAudio();
+  // Si le navigateur bloque encore l'audio (aucun geste), on débloque
+  // d'abord, puis on joue : programmer sur un contexte suspendu
+  // rendait le son inaudible.
+  unlockUiAudio().then(running => { if (running) playUiSoundNow(kind, detail); });
+}
+function playUiSoundNow(kind, detail) {
   const ctx = uiAudioContext;
-  if (!ctx) return;
+  if (!ctx || ctx.state !== 'running') return;
   const notes = kind === 'join-request' ? [784, 988, 1175] : kind === 'message' ? [880, 1175] : kind === 'photo' ? [659, 880, 1318] : kind === 'hand-up' ? [523, 784] : kind === 'hand-down' ? [392, 294] : (() => {
     const tones = {
       '👍':[660,880], '👎':[330,260], '😂':[740,988], '❤️':[523,659], '🎉':[784,1047],
@@ -1198,8 +1215,9 @@ function playUiSound(kind, detail) {
       osc.type = kind === 'hand-down' ? 'sine' : 'triangle';
       osc.frequency.setValueAtTime(freq, now + i * 0.075);
       gain.gain.setValueAtTime(0.0001, now + i * 0.075);
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, uiSoundVolume * 0.13), now + i * 0.075 + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.075 + (kind === 'hand-down' ? 0.19 : 0.13));
+      // Pic audible sur haut-parleurs de portable (avant : ~4 %).
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, uiSoundVolume * 0.45), now + i * 0.075 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.075 + (kind === 'hand-down' ? 0.24 : 0.18));
       osc.connect(gain); gain.connect(ctx.destination);
       osc.start(now + i * 0.075); osc.stop(now + i * 0.075 + 0.21);
       osc.onended = () => { osc.disconnect(); gain.disconnect(); };

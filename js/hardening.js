@@ -33,7 +33,7 @@
     panel.style.right = 'auto';
     panel.style.bottom = Math.max(8, innerHeight - r.top + 8) + 'px';
     panel.style.top = 'auto';
-    panel.style.zIndex = '240';
+    // Pas de z-index inline : l'échelle CSS (interface.css) fait foi.
   }
   function visibleAnchor(id) {
     const el = $(id);
@@ -120,6 +120,10 @@
       toast(L('Arrêtez d’abord le partage d’écran.', 'Stop screen sharing first.'));
       return;
     }
+    if (window.__pliMoreMenu && window.__pliMoreMenu.isVideoSharing && window.__pliMoreMenu.isVideoSharing()) {
+      toast(L('Arrêtez d’abord le partage vidéo.', 'Stop video sharing first.'));
+      return;
+    }
     const senders = audioSendersAll();
     if (!senders.length) {
       toast(L('Attendez qu’un participant rejoigne pour partager l’audio.', 'Wait for a participant to join before sharing audio.'));
@@ -187,7 +191,7 @@
                 'Background blur does not apply to screen sharing.'));
         return;
       }
-      if (typeof qc !== 'undefined' && (qc.saver || qc.level <= 1)) {
+      if (typeof qc !== 'undefined' && (qc.saver || qc.level <= 2)) {
         toast(L('Flou d’arrière-plan désactivé en économie / très faible connexion pour garder l’appel fluide.',
                 'Background blur is off in saver / very low connection mode to keep the call smooth.'));
         return;
@@ -321,8 +325,8 @@
       if (typeof processedVideoTrack !== 'undefined' && processedVideoTrack &&
           typeof stopBackgroundEffect === 'function') {
         await stopBackgroundEffect();
-        try { localStorage.setItem('pliVideoPreview', 'none'); } catch (_) {}
-        if (typeof setVideoPreview === 'function') setVideoPreview('none');
+        // Préférence conservée : l'effet reviendra quand le réseau ira mieux,
+        // on ne l'efface pas définitivement pour une coupure temporaire.
         toast(L('Effets vidéo coupés pour garder l’appel fluide sur ce réseau.',
                 'Video effects turned off to keep the call smooth on this network.'));
       }
@@ -427,7 +431,7 @@
   if (typeof createRoom === 'function') {
     const _createRoom = createRoom;
     createRoom = function () {
-      if (tooFast('create', 2500) || !rateOk('create:burst', 6, 10 * 60 * 1000)) {
+      if (tooFast('create', 2500) || !rateOk('create:burst', 20, 10 * 60 * 1000)) {
         showJoinError(L('Créations trop rapprochées. Attendez quelques secondes puis réessayez.',
                         'Too many creations in a row. Wait a few seconds and try again.'));
         return;
@@ -438,7 +442,7 @@
   if (typeof joinRoom === 'function') {
     const _joinRoom = joinRoom;
     joinRoom = function () {
-      if (tooFast('join', 1200) || !rateOk('join:burst', 10, 5 * 60 * 1000)) {
+      if (tooFast('join', 1200) || !rateOk('join:burst', 30, 5 * 60 * 1000)) {
         showJoinError(L('Trop de tentatives rapprochées. Attendez un instant puis réessayez.',
                         'Too many attempts in a row. Wait a moment and try again.'));
         return;
@@ -517,7 +521,7 @@
       if (!already) {
         const pending = typeof approvalPendingEntries === 'function'
           ? approvalPendingEntries().length : 0;
-        if (pending >= 12 || !rateOk('approval:' + peerId, 5, 5 * 60 * 1000)) {
+        if (pending >= 12) { // débit par pair déjà limité dans join-flow.js
           try {
             if (conn && conn.send) conn.send({
               type: 'join-refused', member,
@@ -557,7 +561,7 @@
             d.chunks !== Math.max(1, Math.ceil(d.size / (24 * 1024)))) return;
         if (typeof incomingFiles !== 'undefined' && incomingFiles.size >= 2 &&
             !incomingFiles.has(d.id)) return;
-        if (!rateOk('in-file:' + peerId, 6, 60000)) return;
+        if (!rateOk('in-file:' + peerId, 30, 60000)) return; // envoi autorisé : 20 fichiers d'un coup
       } else if (d.type === 'file-chunk') {
         if (typeof d.data !== 'string' || d.data.length > 40000) return;
         const rec = typeof incomingFiles !== 'undefined' ? incomingFiles.get(d.id) : null;
@@ -565,6 +569,9 @@
           incomingFiles.delete(d.id);
           return;
         }
+      } else if (d.type === 'tile-quality') {
+        if (![160, 240, 360, 480, 720].includes(d.height)) return;
+        if (!rateOk('in-tileq:' + peerId, 10, 10000)) return;
       } else if (d.type === 'room-state' || d.type === 'host-left') {
         if (Array.isArray(d.members) && d.members.length > 100) return;
         if (!rateOk('in-room:' + peerId, 60, 10000)) return;
@@ -584,5 +591,5 @@
   });
 
   // Exposé pour les tests locaux (aucun secret, fonctions pures).
-  window.__pliHardening = { mungeSdp, opusBitrate, rateOk, anchorPanel };
+  window.__pliHardening = { mungeSdp, opusBitrate, rateOk, anchorPanel, isAudioSharing: () => !!audioShare };
 })();

@@ -162,7 +162,7 @@ window.addEventListener('DOMContentLoaded', () => {
   f.className = 'field';
   f.innerHTML = '<span class="muted">Nom de l\'appel (facultatif)</span>' +
     '<input id="callName" maxlength="40" placeholder="Ex : Soirée jeux" autocomplete="off">' +
-    '<span class="muted">Même code + même nom = même appel. Un autre nom = un autre appel.</span>';
+    '<span class="muted">Le nom s’affiche en titre de l’appel. C’est le code qui identifie l’appel : même code = même appel.</span>';
   $('name').closest('label').after(f);
 
   // Titre + chrono dans la pastille du haut

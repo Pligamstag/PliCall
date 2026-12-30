@@ -103,6 +103,8 @@
         if (!approvalRequestSettled && !approvalRequestSent) {
           approvalRequestSent = true;
           try { conn.send({ type: 'join-request', member: localMemberId, name: myName }); } catch (_) {}
+          if (typeof waitingForApproval !== 'undefined') waitingForApproval = true;
+          showWaiting('waiting');
         }
         return;
       }

@@ -75,7 +75,7 @@
   };
 
   const box = document.createElement('div');
-  box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;font:12px/1.4 monospace;max-width:min(92vw,560px)';
+  box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:98;font:12px/1.4 monospace;max-width:min(92vw,560px)';
   box.innerHTML = '<button id="dbgBtn" style="padding:6px 10px;border-radius:999px;opacity:.7">🐞</button>' +
     '<div id="dbgPanel" style="display:none;margin-top:6px;background:#05060f;color:#cfe;border:1px solid #445;border-radius:10px;padding:8px;max-height:45vh;overflow:auto;white-space:pre-wrap;word-break:break-word"></div>';
   const show = () => document.body.appendChild(box);

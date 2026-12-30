@@ -205,9 +205,17 @@
     const hadReal = kind === 'audioinput'
       ? !!(typeof realAudioTrack === 'function' && realAudioTrack())
       : !!(typeof realVideoTrack === 'function' && realVideoTrack());
+    const beforeTrack = kind === 'audioinput'
+      ? (typeof realAudioTrack === 'function' && realAudioTrack())
+      : (typeof realVideoTrack === 'function' && realVideoTrack());
     await _changeDevice(kind, id);
     const track = kind === 'audioinput' ? realAudioTrack() : realVideoTrack();
     if (!track) return; // échec déjà signalé par changeDevice
+    // Échec avalé par la base : même piste qu'avant = rien n'a changé,
+    // on ne mémorise pas une préférence fausse.
+    if (beforeTrack && track.id === beforeTrack.id) return;
+    if (kind === 'audioinput' && track.getSettings && track.getSettings().deviceId &&
+        track.getSettings().deviceId !== id) return;
     if (kind === 'audioinput') {
       if (placeholderAudioTrack && localStream) {
         localStream.removeTrack(placeholderAudioTrack);
@@ -249,11 +257,29 @@
     }
   };
 
+  // Nouvelles tuiles distantes : même haut-parleur choisi
+  try {
+    const stageEl = $('stage');
+    if (stageEl && 'setSinkId' in HTMLMediaElement.prototype) {
+      new MutationObserver(muts => {
+        const spk = pref.get('pliSpeakerId');
+        if (!spk) return;
+        for (const m of muts) for (const n of m.addedNodes) {
+          if (n.querySelectorAll) n.querySelectorAll('video').forEach(v => {
+            if (v.id !== 'local') v.setSinkId(spk).catch(() => {});
+          });
+        }
+      }).observe(stageEl, { childList: true, subtree: true });
+    }
+  } catch (_) {}
+
   // Test haut-parleur : petit son de confirmation
   window.testSpeaker = function () {
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       const ctx = new AC();
+      const spk = pref.get('pliSpeakerId');
+      if (spk && ctx.setSinkId) ctx.setSinkId(spk).catch(() => {});
       const osc = ctx.createOscillator(), gain = ctx.createGain();
       osc.frequency.value = 660;
       gain.gain.setValueAtTime(0.0001, ctx.currentTime);

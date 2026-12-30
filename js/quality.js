@@ -132,7 +132,8 @@ function qcDecide(m) {
   else if (qc.good >= (qc.level === 0 ? Math.max(qc.up * 1.5, 12) : qc.up)) to += 1;
   // Une caméra activée explicitement reste envoyée au minimum en 120p ; audio seul
   // reste possible automatiquement seulement quand l'utilisateur a coupé/omis sa caméra.
-  const floor = (typeof isCamOn !== 'undefined' && isCamOn) ? 1 : 0;
+  const floor = (qc.saver || loss > 0.25) ? 0
+    : (typeof isCamOn !== 'undefined' && isCamOn) ? 1 : 0;
   to = Math.max(floor, Math.min(qc.max, to));
 
   if (to === qc.level) {                           // réseau stable depuis longtemps : on redevient plus audacieux
@@ -166,18 +167,35 @@ async function qcTweak(sender, fn) {
     await sender.setParameters(p);
   } catch (e) { dbg('réglage envoi : ' + e.name); }
 }
+let qcCaptureHeight = 720;
+function qcEnsureCapture() {
+  const want = (!qc.saver && ((qc.manual && (qc.manualHeight || 0) >= 1080) || (!qc.manual && qc.level >= 7))) ? 1080 : 720;
+  if (want === qcCaptureHeight) return;
+  qcCaptureHeight = want;
+  try {
+    const t = typeof realVideoTrack === 'function' ? realVideoTrack() : null;
+    if (t && t.applyConstraints && !(typeof isScreenSharing !== 'undefined' && isScreenSharing))
+      t.applyConstraints({ width: { ideal: Math.round(want * 16 / 9) }, height: { ideal: want } }).catch(() => {});
+  } catch (_) {}
+}
 async function qcApply(pc) {
+  qcEnsureCapture();
   const ss = pc.getSenders();
   const vs = ss.find(s => s.track && s.track.kind === 'video');
   const as = ss.find(s => s.track && s.track.kind === 'audio');
   const count = qcConnectionCount();
   const sharing = typeof isScreenSharing !== 'undefined' && isScreenSharing;
-  if (qc.manual) {
+  if (qc.manual && !qc.saver) {
     const manualHeight = qc.manualHeight || 360;
     const totalVideo = ({120:60000,240:180000,360:380000,480:650000,720:1400000,1080:2600000})[manualHeight] || 380000;
-    if (vs) await qcTweak(vs, e => { e.active = true; e.priority = 'low'; e.networkPriority = 'low'; e.maxBitrate = Math.round(totalVideo / count); e.maxFramerate = manualHeight >= 720 ? 30 : 24; e.scaleResolutionDownBy = 1; });
+    const mh = vs ? (vs.track.getSettings().height || manualHeight) : manualHeight;
+    const mkey = 'manual|' + manualHeight + '|' + count + '|' + mh;
+    if (!qc.appliedByPc) qc.appliedByPc = new WeakMap();
+    if (qc.appliedByPc.get(pc) === mkey) return;
+    qc.appliedByPc.set(pc, mkey);
+    if (vs) await qcTweak(vs, e => { e.active = true; e.priority = 'low'; e.networkPriority = 'low'; e.maxBitrate = Math.round(totalVideo / count); e.maxFramerate = manualHeight >= 720 ? 30 : 24; e.scaleResolutionDownBy = Math.max(1, mh / manualHeight); });
     if (as) await qcTweak(as, e => { e.maxBitrate = Math.max(16000, Math.round(32000 / count)); e.priority = 'high'; e.networkPriority = 'high'; });
-    qc.applied = 'manual|' + manualHeight + '|' + count; return;
+    qc.applied = mkey; return;
   }
   const h = vs ? (vs.track.getSettings().height || 480) : 0;
   const key = qc.level + '|' + h + '|' + (vs ? 1 : 0) + '|' + count + '|' + (sharing ? 'screen' : 'cam') + '|' + (qc.saver ? 'saver' : 'normal');

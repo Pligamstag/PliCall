@@ -162,6 +162,8 @@
   document.addEventListener('DOMContentLoaded', function () {
     build();
     if (storageGet(KEY)) return; // déjà vu
+    // Lien d'invitation : le pop-up pseudo d'abord, jamais le tuto par-dessus.
+    if (/[?&](room|code)=/.test(location.search)) return;
     var returning = PRIOR_KEYS.some(function (k) { return storageGet(k); });
     if (returning) { markSeen(); return; } // visiteur déjà venu avant le tuto
     // Nouveau visiteur : petit délai pour laisser la page (et le champ

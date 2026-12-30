@@ -502,3 +502,82 @@ button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{
   #callTimer{font-size:12px;padding:5px 8px}
   .room-invite code{font-size:12px}
 }
+
+/* ============================================================
+   Audit complet 30/12/2026 (soir) — interfaces débuguées
+   1. Barre mobile : Quitter toujours visible (2 lignes ≤460 px)
+   2. Hauteur topbar réservée partout (grille, panneaux, carte)
+   3. Couches : barres au-dessus des panneaux, menus enfin visibles
+   4. Cartes bornées en hauteur, badges séparés, paysage compact
+   ============================================================ */
+:root{--topbar-h:118px}
+@media(max-width:900px){:root{--topbar-h:172px}}
+@media(max-width:460px){:root{--topbar-h:178px}}
+/* Scène / grille / spotlight : rien sous la topbar */
+#stage.stage-grid,#stage.stage-spotlight{
+  padding-top:calc(var(--topbar-h) + env(safe-area-inset-top))!important}
+.tile-layout-return{top:calc(var(--topbar-h) + 10px + env(safe-area-inset-top))}
+@media(max-width:780px){.tile-layout-return{top:calc(var(--topbar-h) + 10px + env(safe-area-inset-top))}}
+/* Panneaux sous la topbar, jamais sur pastille/Aide/engrenage */
+#chatPanel,#peoplePanel{top:calc(var(--topbar-h) + 8px + env(safe-area-inset-top))!important;
+  max-height:calc(100dvh - var(--topbar-h) - 120px)}
+/* Carte approbation sous la topbar */
+#approvalQueue.approval-queue{top:calc(var(--topbar-h) + 10px + env(safe-area-inset-top));
+  max-height:calc(100dvh - var(--topbar-h) - 32px);overflow:auto}
+@media(max-width:460px){
+  #approvalQueue.approval-queue{top:calc(var(--topbar-h) + 10px + env(safe-area-inset-top))}}
+/* Couches corrigées : #bar/#topbar créent un contexte d'empilement,
+   leurs menus (Plus, emoji, écran, Aide, qualité) héritent de leur
+   niveau. Barres 64 > panneaux 50, sous périphériques 67 et modales 70.
+   REC/langue sous les modales, toasts au-dessus de l'attente. */
+#topbar,#bar{z-index:64}
+.device-menu{z-index:67!important}
+.rec-badge{z-index:68;top:calc(var(--topbar-h) + 10px + env(safe-area-inset-top));
+  left:16px;transform:none}
+.language-banner{z-index:68;top:auto;bottom:calc(104px + env(safe-area-inset-bottom));
+  max-width:calc(100vw - 24px);white-space:normal;text-align:center}
+.toast-region{z-index:92;top:calc(var(--topbar-h) + 12px + env(safe-area-inset-top));
+  bottom:auto;max-width:calc(100vw - 24px)}
+.join-request-toast{pointer-events:auto;cursor:pointer}
+/* Cartes bornées : boutons toujours atteignables, même en paysage */
+.tuto-card,.join-popup-card{max-height:calc(100dvh - 32px);overflow:auto}
+body.tuto-open .join-card{z-index:auto}
+/* Aperçu local idle : au-dessus de la barre, jamais derrière */
+#call.idle #selfTile{bottom:calc(104px + env(safe-area-inset-bottom))}
+#selfShow{bottom:calc(104px + env(safe-area-inset-bottom))}
+/* Badges tuile séparés : présence haut-centre, qualité juste dessous,
+   outils aperçu à gauche (main levée à droite) */
+.quality-tag{top:48px;max-width:calc(100% - 110px)}
+.presence-badge{max-width:calc(100% - 160px)}
+.selfTools{left:6px;right:auto}
+/* Tuile écran partagé au-dessus du nom de l'interlocuteur */
+#stage>.self-screen-tile{bottom:calc(152px + env(safe-area-inset-bottom))!important}
+/* Barre du bas très petit écran : deux lignes propres, tout visible,
+   aucun défilement horizontal caché, Quitter toujours à l'écran */
+@media(max-width:460px){
+  #bar{flex-wrap:wrap;justify-content:center;overflow-x:visible;row-gap:4px}
+  #bar .ctrl{min-width:52px}
+  #bar .chevron{min-width:24px}
+  #chatPanel,#peoplePanel{bottom:calc(168px + env(safe-area-inset-bottom))!important}
+  #stage>#selfTile{bottom:calc(176px + env(safe-area-inset-bottom))}
+  #stage>.remote-mesh-tile .label{bottom:calc(176px + env(safe-area-inset-bottom))}
+  #call.idle #selfTile,#selfShow{bottom:calc(176px + env(safe-area-inset-bottom))}
+  #stage.stage-grid,#stage.stage-spotlight{
+    padding-bottom:calc(180px + env(safe-area-inset-bottom))!important}
+  #stage>.self-screen-tile{bottom:calc(224px + env(safe-area-inset-bottom))!important}
+  .language-banner{bottom:calc(176px + env(safe-area-inset-bottom))}
+  /* Chat : champ pleine largeur, boutons photo/fichier/envoyer dessous */
+  #chatForm #chatInput{flex:1 1 100%}
+}
+/* Paysage bas (téléphone couché) : topbar compacte mais présente,
+   code/copier/connexion/Aide/engrenage restent accessibles */
+@media(max-height:480px){
+  :root{--topbar-h:66px}
+  #topbar{display:flex!important;flex-wrap:nowrap;padding:6px 10px}
+  .topbar-left{flex:1 1 auto}.topbar-right{flex:0 0 auto}
+  .session-heading .title{display:none}
+  #clock{display:none}
+  #bar .ctrl{min-height:46px}
+  #bar .ctrl .lbl,#bar .ctrl .ctrl-lbl{display:none}
+  #bar .chevron{min-height:46px}
+}
