@@ -464,3 +464,41 @@ button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{
   .tile-status{width:34px;height:34px}
   .tile-status svg{width:19px;height:19px}
 }
+
+/* ============================================================
+   Barre du haut sans recouvrement (30/12/2026)
+   Pastille connexion, horloge, Aide, engrenage séparés ;
+   carte Appel (titre, code, copier, minuteur) lisible.
+   Bureau : une ligne. ≤900 px : deux lignes propres,
+   jamais d'éléments au-dessus les uns des autres.
+   ============================================================ */
+#topbar{gap:12px;flex-wrap:nowrap;align-items:center}
+.topbar-left{flex:1 1 auto;min-width:0;gap:10px;align-items:center}
+.session-heading{min-width:0;gap:2px}
+#topbar .title,#roomLabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.room-invite{flex-wrap:nowrap;gap:6px}
+.room-invite code{white-space:nowrap}
+.invite-copy{white-space:nowrap;flex:0 0 auto}
+#callTimer{flex:0 0 auto;white-space:nowrap;font-variant-numeric:tabular-nums;
+  padding:6px 10px;border:1px solid rgba(255,255,255,.14);border-radius:999px;
+  background:rgba(25,29,39,.86);font-size:13px}
+.topbar-right{flex:0 0 auto;flex-wrap:nowrap;gap:8px;align-items:center;min-width:0}
+.net-wrap{flex:0 1 auto;min-width:0}
+.net-badge{white-space:nowrap;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;min-height:40px}
+#clock{flex:0 0 auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.support-wrap,.top-actions{flex:0 0 auto}
+.support-trigger,.top-action{white-space:nowrap}
+/* Panneau qualité ancré à droite : ne déborde jamais de l'écran */
+.net-wrap .pop-panel{left:auto;right:0;max-width:calc(100vw - 24px)}
+@media(max-width:900px){
+  #topbar{flex-wrap:wrap;row-gap:8px}
+  .topbar-left{flex:1 1 100%}
+  .topbar-right{flex:1 1 100%;justify-content:flex-end}
+  #clock{display:none}
+}
+@media(max-width:460px){
+  .net-badge{font-size:11px;padding:4px 8px}
+  .support-trigger{padding:7px 9px;font-size:12px}
+  #callTimer{font-size:12px;padding:5px 8px}
+  .room-invite code{font-size:12px}
+}
