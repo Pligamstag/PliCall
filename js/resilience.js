@@ -61,6 +61,8 @@
   let myToken = null;                // mon jeton de retour (invité)
   let myRoomSession = null;          // session de salle où j'ai été accepté
   let approvedOnce = false;          // accepté au moins une fois ici
+  let waitingMigration = false;      // demande en attente pendant crash/migration
+  let registryHashes = new Map();    // empreintes reçues de l'hôte (survivent à son crash)
 
   const returnKey = code => 'pliReturn:' + code;
   function loadReturn(code) {
@@ -76,8 +78,25 @@
       return rec;
     } catch (_) { return null; }
   }
+  function hashToken(token) {
+    // Empreinte du jeton aléatoire : les membres acceptés ne reçoivent
+    // que l'empreinte, jamais le jeton de retour des autres.
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    const str = String(token || '');
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^
+         Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^
+         Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(36) + '.' + (h1 >>> 0).toString(36);
+  }
   function saveReturn() {
-    if (isHost || !roomCode || !localMemberId || !myToken) return;
+    // L'hôte initial aussi : après un crash il revient reconnu.
+    if (!roomCode || !localMemberId || !myToken) return;
     try {
       localStorage.setItem(returnKey(roomCode), JSON.stringify({
         member: localMemberId, token: myToken,
@@ -107,16 +126,58 @@
   function bindApproved(member, token, name, order) {
     if (!member || !token) return;
     approvedTokens.set(member, {
-      token, name: name || '', order: Number(order) || 0,
-      roomSession: hostRoomSession
+      token, tokenHash: hashToken(token), name: name || '',
+      order: Number(order) || 0, roomSession: hostRoomSession
+    });
+    broadcastReturnRegistry();
+  }
+  // L'hôte diffuse aux seuls membres acceptés les empreintes de
+  // retour (la sienne incluse). Crash sans host-left : le nouvel
+  // hôte reconnaît quand même l'ancien hôte et les acceptés.
+  let registryTimer = null;
+  function broadcastReturnRegistry() {
+    if (!isHost || !hostRoomSession) return;
+    clearTimeout(registryTimer);
+    registryTimer = setTimeout(() => {
+      if (!isHost) return;
+      importRegistryHashes(); // propagation après migration
+      const entries = [...approvedTokens.entries()].slice(0, 60)
+        .map(([member, r]) => ({
+          member, hash: r.tokenHash || hashToken(r.token),
+          name: r.name || '', order: r.order || 0
+        }));
+      if (!entries.length) return;
+      const packet = { type: 'return-registry',
+                       roomSession: hostRoomSession, entries };
+      const memberPeers = new Set([...roomMembers.values()]
+        .map(m => m.peerId).filter(Boolean));
+      roomDataConnections.forEach((conn, peerId) => {
+        if (!memberPeers.has(peerId)) return; // jamais en attente
+        try { if (conn.open) conn.send(packet); } catch (_) {}
+      });
+    }, 60);
+  }
+  function importRegistryHashes() {
+    if (!isHost || !registryHashes.size) return;
+    registryHashes.forEach((r, member) => {
+      if (!approvedTokens.has(member)) {
+        approvedTokens.set(member, {
+          token: null, tokenHash: r.hash, name: r.name || '',
+          order: r.order || 0, roomSession: hostRoomSession
+        });
+      }
     });
   }
   // Reconnu = déjà accepté dans cet appel, même jeton, même
   // session de salle, ni banni ni refusé.
   function recognized(member, token, roomSession) {
     if (!member || !token) return false;
+    importRegistryHashes();
     const rec = approvedTokens.get(member);
-    if (!rec || rec.token !== token) return false;
+    if (!rec) return false;
+    if (rec.token !== token &&
+        !(rec.tokenHash && rec.tokenHash === hashToken(token)))
+      return false;
     if (rec.roomSession && hostRoomSession &&
         rec.roomSession !== hostRoomSession) return false;
     if (roomSession && hostRoomSession && roomSession !== hostRoomSession)
@@ -128,6 +189,28 @@
     if (isBannedOrRefused(member, name)) return false;
     const prior = approvedTokens.get(member);
     const known = roomMembers.get(member);
+    // Retour après crash sous un nouveau peerId : nettoyer
+    // l'ancienne tuile/appel du même membre (pas de fantôme,
+    // pas de double hôte).
+    if (known && known.peerId && conn && known.peerId !== conn.peer) {
+      const oldPeer = known.peerId;
+      try {
+        const oldTile = meshTiles.get(oldPeer);
+        if (oldTile) oldTile.remove();
+        meshTiles.delete(oldPeer);
+      } catch (_) {}
+      try { meshStreams.delete(oldPeer); } catch (_) {}
+      try {
+        const oldCall = meshCalls.get(oldPeer);
+        if (oldCall) { meshCalls.delete(oldPeer); oldCall._ignoreClose = true; oldCall.close(); }
+      } catch (_) {}
+      try {
+        if (currentCall && currentCall.peer === oldPeer) {
+          currentCall._ignoreClose = true; currentCall.close(); currentCall = null;
+        }
+      } catch (_) {}
+      try { roomDataConnections.delete(oldPeer); } catch (_) {}
+    }
     const rec = {
       id: member, peerId: conn && conn.peer,
       name: String(name || (prior && prior.name) ||
@@ -167,11 +250,16 @@
   if (typeof enterCall === 'function') {
     const _enterCall = enterCall;
     enterCall = function () {
+      waitingMigration = false;
       try {
         if (isHost) {
           hostRoomSession = randToken();
+          myRoomSession = hostRoomSession;
+          myToken = randToken();
+          registryHashes.clear();
           approvedTokens.clear();
           candidateTokens.clear();
+          approvedOnce = false;
         } else if (roomCode) {
           const rec = loadReturn(roomCode);
           if (rec) {
@@ -185,7 +273,20 @@
           approvedOnce = false;
         }
       } catch (_) {}
-      return _enterCall.apply(this, arguments);
+      const result = _enterCall.apply(this, arguments);
+      if (isHost) {
+        // localMemberId est posé par enterCall de base : lier et
+        // sauvegarder le jeton de retour de l'hôte initial.
+        Promise.resolve(result).then(() => {
+          if (!isHost || !localMemberId || !myToken) return;
+          const callEl = $id('call');
+          if (!callEl || !callEl.classList.contains('active')) return;
+          approvedOnce = true;
+          bindApproved(localMemberId, myToken, myName, 0);
+          saveReturn();
+        }).catch(() => {});
+      }
+      return result;
     };
   }
 
@@ -234,8 +335,33 @@
           } catch (_) {}
         });
       }
+      conn.on('close', () => {
+        if (intentionalHangup || isHost || !roomCode) return;
+        if (conn.peer !== hostPeerId()) return;
+        if (typeof waitingForApproval !== 'undefined' && waitingForApproval) {
+          // Hôte crashé pendant l'attente : renvoyer la demande
+          // au nouvel hôte, sinon sa carte n'existe jamais.
+          waitingMigration = true;
+          setTimeout(() => reconnectWaitingGuest('hôte disparu pendant l’attente'), 1500);
+        }
+      });
+      conn.on('open', () => { if (isHost) broadcastReturnRegistry(); });
       return _setupData.apply(this, arguments);
     };
+  }
+
+  // Demande en attente renvoyée au nouvel hôte (connexion fraîche,
+  // aucun appel média avant acceptation).
+  function reconnectWaitingGuest(reason) {
+    if (isHost || intentionalHangup || !roomCode) return;
+    if (!peer || peer.destroyed || peer.disconnected) return;
+    if (typeof waitingForApproval === 'undefined' || !waitingForApproval) return;
+    const hostConn = roomDataConnections.get(hostPeerId());
+    if (hostConn && hostConn.open) return;
+    if (typeof dbg === 'function') dbg('Renvoi demande en attente : ' + reason);
+    try { approvalRequestSettled = false; approvalRequestSent = false; } catch (_) {}
+    try { if (typeof setWaitingApproval === 'function') setWaitingApproval(true); } catch (_) {}
+    try { setupData(peer.connect(hostPeerId(), { reliable: true })); } catch (_) {}
   }
 
   /* Décisions hôte : lier le jeton à l'acceptation, l'oublier
@@ -296,6 +422,13 @@
     const _serialize = serializeApprovalDecisions;
     serializeApprovalDecisions = function () {
       const list = _serialize.apply(this, arguments) || [];
+      // L'ancien hôte part aussi dans le paquet de migration.
+      if (isHost && localMemberId && myToken &&
+          !list.some(x => x && String(x.member) === String(localMemberId))) {
+        list.unshift({ member: localMemberId, approved: true,
+          name: myName || '', order: 0, peerId: '',
+          returnToken: myToken, roomSession: hostRoomSession });
+      }
       for (const x of list) {
         const rec = x && approvedTokens.get(String(x.member));
         if (rec && x.approved) {
@@ -535,6 +668,17 @@
       return;
     }
     signalingAttempts = 0;
+    // Demande en attente dont l'hôte a disparu (crash) : renvoi
+    // périodique vers l'ID de salle repris par le nouvel hôte.
+    if (!isHost && waitingMigration && !approvedOnce &&
+        typeof waitingForApproval !== 'undefined' && waitingForApproval &&
+        !(typeof migrationInProgress !== 'undefined' && migrationInProgress)) {
+      const hostConn = roomDataConnections.get(hostPeerId());
+      if ((!hostConn || !hostConn.open) && now() - lastSignalingTry > 5000) {
+        lastSignalingTry = now();
+        reconnectWaitingGuest('surveillance demande en attente');
+      }
+    }
     // Invité approuvé dont le canal hôte est mort sans migration :
     // on rouvre vers l'ID de salle (ancien ou nouvel hôte, même ID),
     // reconnu sans réacceptation.
@@ -661,6 +805,24 @@
     handleRoomData = function (d, conn) {
       if (!d || typeof d !== 'object') return _handleRoomData(d, conn);
 
+      if (d.type === 'return-registry') {
+        // Seulement de l'hôte de la salle, même session.
+        if (!isHost && conn && conn.peer === hostPeerId() &&
+            Array.isArray(d.entries) && d.entries.length <= 60 &&
+            (!myRoomSession || !d.roomSession ||
+             d.roomSession === myRoomSession)) {
+          if (d.roomSession) hostRoomSession = String(d.roomSession);
+          registryHashes = new Map(d.entries
+            .filter(e => e && e.member && e.hash)
+            .map(e => [String(e.member), {
+              hash: String(e.hash),
+              name: String(e.name || '').slice(0, 40),
+              order: Number(e.order) || 0
+            }]));
+        }
+        return;
+      }
+
       if (d.type === 'join-return' && isHost) {
         const member = String(d.member || '');
         const token = String(d.token || '');
@@ -703,6 +865,7 @@
       }
       if (d.type === 'join-approved' && !isHost) {
         approvedOnce = true;
+        waitingMigration = false;
         unavailableAttempts = 0;
         if (d.roomSession) myRoomSession = String(d.roomSession);
         if (!myToken) myToken = randToken();
@@ -739,6 +902,12 @@
           }
         }
         if (d.roomSession) hostRoomSession = String(d.roomSession);
+        if (!isHost && typeof waitingForApproval !== 'undefined' &&
+            waitingForApproval) {
+          // En attente pendant la migration : renvoi au nouvel hôte.
+          waitingMigration = true;
+          setTimeout(() => reconnectWaitingGuest('migration hôte'), 1200);
+        }
         return _handleRoomData(d, conn);
       }
       if (d.type === 'media-restart-request') {
@@ -762,6 +931,7 @@
       for (const rec of reconnecting.values()) clearTimeout(rec.timer);
       reconnecting.clear();
       micLost = false;
+      waitingMigration = false;
       const r = _hangup.apply(this, arguments);
       if (isHost) {
         // Différé : le message host-left (jetons reconnus pour le
@@ -903,15 +1073,26 @@
     // avant d'abandonner avec un message clair.
     shouldRetryUnavailable() {
       if (intentionalHangup || isHost) return false;
-      if (!approvedOnce && !loadReturn(roomCode)) return false;
+      // Aussi l'invité en attente dont l'hôte crash : le nouvel
+      // hôte n'a peut-être pas encore repris l'ID de la salle.
+      if (!approvedOnce && !waitingMigration && !loadReturn(roomCode))
+        return false;
       unavailableAttempts++;
-      return unavailableAttempts <= 6;
+      return unavailableAttempts <=
+        (waitingMigration && !approvedOnce ? 14 : 6);
     },
     scheduleUnavailableRetry() {
       markReconnecting(hostPeerId());
       const delay = Math.min(8000, 1200 * unavailableAttempts);
       setTimeout(() => {
         if (!inCall() || !peer || peer.destroyed) return;
+        if (waitingMigration && !approvedOnce &&
+            typeof waitingForApproval !== 'undefined' && waitingForApproval) {
+          // Pas encore accepté : données fraîches seulement,
+          // aucun appel média avant l'acceptation du nouvel hôte.
+          reconnectWaitingGuest('nouvel hôte pas encore prêt');
+          return;
+        }
         approvalRequestSettled = false;
         approvalRequestSent = false;
         try { setupData(peer.connect(hostPeerId(), { reliable: true })); }
@@ -922,6 +1103,11 @@
     restartSignaling,
     redialPeer,
     classify,
+    hashToken,
+    broadcastReturnRegistry,
+    reconnectWaitingGuest,
+    waitingMigration: () => waitingMigration,
+    registrySize: () => registryHashes.size,
     state: { approvedTokens, candidateTokens, reconnecting,
              get hostRoomSession() { return hostRoomSession; },
              get myToken() { return myToken; } }

@@ -559,11 +559,14 @@
           }, 1200);
         } else if (!isHost && conn.peer === hostPeerId()) {
           if (typeof waitingForApproval !== 'undefined' && waitingForApproval) {
+            // Hôte disparu pendant l'attente : la demande est
+            // renvoyée automatiquement au nouvel hôte (résilience),
+            // on reste en attente, pas en timeout.
             const jf = window.__pliJoinFlow;
-            if (jf && jf.showWaiting) jf.showWaiting('timeout');
+            if (jf && jf.showWaiting) jf.showWaiting('waiting');
             if (typeof toast === 'function') {
-              toast(L('L’organisateur ne répond plus. Vous pouvez relancer la demande.',
-                      'The organiser is no longer responding. You can send the request again.'));
+              toast(L('L’organisateur a perdu la connexion, votre demande est renvoyée automatiquement…',
+                      'The organiser lost connection, your request is being resent automatically…'));
             }
           } else if (inCall() && !migrationInProgress) {
             // handleHostLost est déclenché par le gestionnaire
@@ -689,7 +692,7 @@
       if (member.isHost && !isHost) {
         if (typeof waitingForApproval !== 'undefined' && waitingForApproval) {
           const jf = window.__pliJoinFlow;
-          if (jf && jf.showWaiting) jf.showWaiting('timeout');
+          if (jf && jf.showWaiting) jf.showWaiting('waiting');
           lastSeenByMember.set(member.id, t); // ne pas boucler
         } else if (!migrationInProgress) {
           toastOnce('hostlost:' + roomCode + ':' + Math.floor(t / 30000),

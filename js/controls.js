@@ -68,15 +68,11 @@
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return { devices: [], denied: false };
     let devices = await navigator.mediaDevices.enumerateDevices();
     let denied = false;
-    // Libellés vides = permission pas encore donnée : on la demande une fois
-    // pour afficher les vrais noms, comme Jitsi/Meet.
-    if (devices.some(d => d.kind === kind && !d.label) && navigator.mediaDevices.getUserMedia) {
-      try {
-        const s = await navigator.mediaDevices.getUserMedia(kind === 'audioinput' ? { audio: true } : { video: true });
-        s.getTracks().forEach(t => t.stop());
-        devices = await navigator.mediaDevices.enumerateDevices();
-      } catch (_) { denied = true; }
-    }
+    // Libellés vides = permission pas encore donnée. On n'allume
+    // JAMAIS micro/caméra juste pour ouvrir le menu (voyant du PC
+    // alors que coupés, état incohérent) : choix par numéro, les
+    // vrais noms apparaissent après la première activation.
+    if (devices.some(d => d.kind === kind && !d.label)) denied = true;
     return { devices, denied };
   }
 
@@ -479,7 +475,12 @@
       src.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
       micMeterTimer = setInterval(() => {
-        if (!bar.isConnected) { stopMicMeter(); ctx.close().catch(() => {}); return; }
+        const modal = $('settingsModal');
+        if (!bar.isConnected || (modal && modal.classList.contains('hidden'))) {
+          // Paramètres fermés (croix, extérieur, Échap) : le test
+          // micro s'arrête, le voyant ne reste pas allumé.
+          stopMicMeter(); ctx.close().catch(() => {}); return;
+        }
         analyser.getByteTimeDomainData(data);
         let peak = 0;
         for (const v of data) peak = Math.max(peak, Math.abs(v - 128) / 128);
