@@ -434,3 +434,33 @@ button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{
   .tile-status svg{width:18px;height:18px}
   #chatPanel,#peoplePanel{max-height:calc(100dvh - 150px)}
 }
+
+/* ============================================================
+   Icônes micro / caméra refaites (30/12/2026)
+   Capsule micro pleine, barre de coupure intégrée au SVG avec
+   liseré #c22f42 : le fond "coupé" est donc exactement cette
+   couleur, sur la pastille de tuile comme dans la barre du bas,
+   pour une découpe nette sur vidéo claire ou sombre.
+   SVG inline uniquement, aucun poids réseau supplémentaire.
+   ============================================================ */
+#bar .ctrl.off{background:#c22f42} /* pas de hover différent : le liseré SVG doit rester fondu */
+/* Fini le trait CSS posé par-dessus l'icône : le SVG porte sa barre */
+#bar #btnMic.off .ico::after,#bar #btnCam.off .ico::after{content:none}
+/* Bascule actif / coupé dans la barre du bas */
+#bar .ctrl .ico .ico-off{display:none}
+#bar .ctrl.off .ico .ico-on{display:none}
+#bar .ctrl.off .ico .ico-off{display:block}
+/* Tailles réelles : barre 24 px bureau, 22 px mobile ;
+   les autres icônes passent en trait 2 pour tenir à côté du micro plein */
+#bar .ctrl .ico svg{width:24px;height:24px;stroke-width:2}
+@media(max-width:460px){#bar .ctrl .ico svg{width:22px;height:22px}}
+/* Pastille micro coupé sur tuile : cercle net, icône 21 px
+   (19 px sur petit mobile), bord fin, ombre douce */
+.tile-status{width:37px;height:37px;background:#c22f42;color:#fff;
+  border:1.5px solid rgba(255,255,255,.9);
+  box-shadow:0 3px 10px rgba(0,0,0,.4)}
+.tile-status svg{width:21px;height:21px}
+@media(max-width:460px){
+  .tile-status{width:34px;height:34px}
+  .tile-status svg{width:19px;height:19px}
+}
