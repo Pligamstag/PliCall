@@ -165,7 +165,7 @@ function attachRemote(call){
  }
  const member=getMemberByPeer(pid);if(member)tile.querySelector('.label').textContent=member.name;
  call.on('stream',s=>{meshStreams.set(pid,s);const v=tile.querySelector('video');v.srcObject=s;v.play().catch(()=>{});tile.querySelector('.avatar').style.display='none';});
- call.on('close',()=>{if(meshCalls.get(pid)===call)meshCalls.delete(pid);meshStreams.delete(pid);tile.remove();meshTiles.delete(pid);});
+ call.on('close',()=>{if(call._ignoreClose)return; /* reconnexion transparente : la tuile reste, badge Reconnexion… */ if(meshCalls.get(pid)===call)meshCalls.delete(pid);meshStreams.delete(pid);tile.remove();meshTiles.delete(pid);});
  call.on('error',e=>console.warn('Media mesh',e));
 }
 function setTileSize(tile,n){tile.dataset.size=String(n);tile.style.setProperty('--tile-scale',[.72,1,1.28][n]);const id=tile.dataset.peer||'self';try{localStorage.setItem('pliTileSize:'+id,String(n))}catch(_){}}

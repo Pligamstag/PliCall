@@ -338,6 +338,13 @@ function startPeer(relayOnly, peerIdRetry = 0) {
   openTimer = setTimeout(() => {
     if (!peerOpened && peer) {
       dbg('Serveur de mise en relation injoignable (15 s)');
+      // Déjà dans l'appel : on sauve au lieu d'expulser.
+      if (!intentionalHangup && window.__pliResilience &&
+          window.__pliResilience.wasApproved() &&
+          window.__pliResilience.restartSignaling('serveur muet')) {
+        $('remoteLabel').textContent = 'Reconnexion…';
+        return;
+      }
       hangup();
       showJoinError('Impossible de joindre le serveur de connexion (réseau qui le bloque ?). Essayez avec un autre réseau (4G, partage de connexion), puis réessayez.');
     }
@@ -363,7 +370,9 @@ function startPeer(relayOnly, peerIdRetry = 0) {
 
   // L'hôte reçoit l'appel et le canal de données
   peer.on('call', (call) => {
-    if (typeof canAcceptPeerCall === 'function' && !canAcceptPeerCall(call.peer)) { try { call.close(); } catch (_) {} return; }
+    const recognizedReturn = window.__pliResilience &&
+      window.__pliResilience.isRecognizedCall(call);
+    if (!recognizedReturn && typeof canAcceptPeerCall === 'function' && !canAcceptPeerCall(call.peer)) { try { call.close(); } catch (_) {} return; }
     dbg('Appel entrant');
     call.answer(localStream);
     currentCall = call;
@@ -403,9 +412,22 @@ function startPeer(relayOnly, peerIdRetry = 0) {
         // pas la réunion qui est introuvable. La présence retire
         // ce participant ; l'appel avec l'hôte continue.
         dbg('Pair mesh indisponible, appel conservé');
+      } else if (!isHost && !intentionalHangup && window.__pliResilience &&
+                 window.__pliResilience.shouldRetryUnavailable()) {
+        // On était dans cet appel : l'hôte revient peut-être
+        // (reconnexion, migration). On réessaie avant d'abandonner.
+        dbg('Hôte momentanément absent, nouvelle tentative automatique');
+        $('remoteLabel').textContent = 'Reconnexion…';
+        window.__pliResilience.scheduleUnavailableRetry();
       } else { hangup(); showJoinError('Réunion introuvable. Vérifiez le code, et que l’hôte a bien créé la réunion.'); }
     } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'socket-closed') {
       if (!peerOpened) {
+        if (!intentionalHangup && window.__pliResilience &&
+            window.__pliResilience.wasApproved() &&
+            window.__pliResilience.restartSignaling('erreur ' + err.type)) {
+          $('remoteLabel').textContent = 'Reconnexion…';
+          return;
+        }
         hangup();
         showJoinError('Le serveur de connexion ne répond pas. Réessayez dans un instant.');
       } else {
