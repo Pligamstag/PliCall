@@ -543,6 +543,7 @@
     add(existing.full);
     add(ours('perf') || item('perf', L('Paramètres de performance', 'Performance settings'), () => window.openPerformanceSettings()));
     add(existing.saver);
+    add(ours('sounds') || item('sounds', '', () => { if (window.toggleEventSounds) window.toggleEventSounds(); }));
     add(ours('tile-layout') || item('tile-layout', '', () => { if (window.toggleTileLayout) window.toggleTileLayout(); }));
     add(ours('self-size') || item('self-size', '', () => { if (window.cycleSelfTileSize) window.cycleSelfTileSize(); }));
     add(heading(L('Plus d’options', 'More options')));
@@ -570,6 +571,7 @@
     const saver = $('dsLabel');
     if (saver && typeof qc !== 'undefined')
       saver.textContent = L('Économie maximale : ', 'Maximum saver: ') + (qc.saver ? 'ON' : 'OFF');
+    set('sounds', L('Sons des événements : ', 'Event sounds: ') + ((typeof uiSoundsEnabled === 'undefined' || uiSoundsEnabled) ? 'ON' : 'OFF'), typeof uiSoundsEnabled === 'undefined' || uiSoundsEnabled);
     if (window.refreshTileMenuLabels) window.refreshTileMenuLabels();
     syncAria();
   }

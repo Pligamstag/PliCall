@@ -1184,7 +1184,7 @@ function playUiSound(kind, detail) {
   unlockUiAudio();
   const ctx = uiAudioContext;
   if (!ctx) return;
-  const notes = kind === 'hand-up' ? [523, 784] : kind === 'hand-down' ? [392, 294] : (() => {
+  const notes = kind === 'join-request' ? [784, 988, 1175] : kind === 'message' ? [880, 1175] : kind === 'photo' ? [659, 880, 1318] : kind === 'hand-up' ? [523, 784] : kind === 'hand-down' ? [392, 294] : (() => {
     const tones = {
       '👍':[660,880], '👎':[330,260], '😂':[740,988], '❤️':[523,659], '🎉':[784,1047],
       '😮':[587,784], '😢':[440,349], '👏':[698,880], '🔥':[880,1175], '🙏':[494,622]
@@ -1238,7 +1238,7 @@ function showFloatingEmoji(emoji) {
   el.textContent = emoji;
   el.style.cssText = `
     position:fixed;bottom:120px;left:calc(50% + ${offset}px);transform:translateX(-50%);
-    font-size:64px;pointer-events:none;z-index:999;
+    font-size:64px;pointer-events:none;z-index:55;
     animation:floatUp 2s ease-out forwards;
   `;
   document.body.appendChild(el);

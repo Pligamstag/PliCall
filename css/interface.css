@@ -375,3 +375,62 @@ button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{
 #stage.stage-grid.self-size-large>#selfTile,
 #stage.stage-spotlight.self-size-large>#selfTile.tile-strip{
   width:100%!important;height:100%!important;justify-self:center;align-self:center}
+
+/* ============================================================
+   Stabilité 30/12/2026 : échelle unique de couches, tuiles
+   simples, icône micro coupé lisible, parole sur sa tuile.
+   Ordre : scène 0 < barres 40 < panneaux 50 < menus 60 <
+   périphériques 65 < modales 70 < REC 72 < langue 75 <
+   toasts 80 < approbation 85 < attente 90 < pop-up 95 < tuto 100.
+   ============================================================ */
+#stage{z-index:0}
+#topbar,#bar{z-index:40}
+#chatPanel,#peoplePanel{z-index:50;max-height:calc(100dvh - 176px)}
+#menu,#emojiPanel,.screen-menu,.pop-panel,.support-menu{z-index:60!important}
+.device-menu{z-index:65!important}
+.modal{z-index:70}
+.rec-badge{z-index:72}
+.language-banner{z-index:75}
+.toast-region{z-index:80}
+#approvalQueue.approval-queue{z-index:85}
+#waitingApproval.approval-wait{z-index:90}
+#joinPopup{z-index:95}
+.tuto-overlay{z-index:100}
+.tile-layout-return{z-index:45}
+/* Tuiles simples : nom bas-gauche, micro bas-droite, main haut-droite,
+   épingle haut-gauche, présence haut-centre. Rien ne se superpose. */
+.tile .label{left:10px;bottom:10px;max-width:calc(100% - 76px);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;z-index:6}
+.tile-status{right:10px;bottom:10px;top:auto;z-index:6;
+  display:inline-grid;place-items:center;width:38px;height:38px;padding:0;
+  border-radius:50%;background:#c22f42;color:#fff;
+  border:2px solid rgba(255,255,255,.85);box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.tile-status svg{width:20px;height:20px;display:block}
+.tile-status.hidden{display:none!important}
+.tile .hand{right:10px;top:10px;left:auto;z-index:6}
+.tile-pin-btn{left:8px;top:8px;z-index:7}
+.presence-badge{z-index:6;max-width:calc(100% - 120px);overflow:hidden;text-overflow:ellipsis}
+.quality-tag{left:50%;right:auto;transform:translateX(-50%);top:8px;z-index:5;
+  max-width:calc(100% - 120px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile-resize{display:none!important} /* remplacé par épingle + taille d'aperçu */
+/* Barre du bas : micro/caméra coupés évidents (fond rouge + barre) */
+#bar .ctrl .ico{position:relative;display:inline-grid;place-items:center}
+#bar .ctrl.off .ico::after{content:"";position:absolute;left:50%;top:50%;
+  width:30px;height:3px;border-radius:2px;background:#fff;
+  transform:translate(-50%,-50%) rotate(-45deg);box-shadow:0 0 0 1.5px #a93744}
+/* Parole : même contour vert pour soi et pour l'interlocuteur */
+#selfTile.speaking{outline:3px solid #4dd6a1;outline-offset:-3px}
+#selfTile .label::before{content:"";display:inline-block;width:8px;height:8px;
+  border-radius:50%;background:#5a5e7a;margin-right:7px;vertical-align:1px}
+#selfTile.speaking .label::before{background:#4dd6a1;
+  box-shadow:0 0 0 calc(2px + 4px * var(--self-level,0)) rgba(77,214,161,.35)}
+/* Chat : photo + pièces jointes sans écraser le champ */
+#chatForm{flex-wrap:wrap}
+#chatForm #chatInput{flex:1 1 140px;min-width:0}
+#attachPhoto{font-size:18px}
+.chat-preview{max-width:min(100%,320px)}
+@media(max-width:460px){
+  .tile-status{width:34px;height:34px}
+  .tile-status svg{width:18px;height:18px}
+  #chatPanel,#peoplePanel{max-height:calc(100dvh - 150px)}
+}

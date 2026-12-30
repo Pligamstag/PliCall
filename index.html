@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="css/style.css?v=15">
 <link rel="stylesheet" href="css/layout.css?v=3">
 <link rel="stylesheet" href="css/call-ui.css?v=7">
-<link rel="stylesheet" href="css/interface.css?v=6">
+<link rel="stylesheet" href="css/interface.css?v=7">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -125,7 +125,7 @@
       <div class="session-heading"><div class="title">Pli Call</div><div class="muted" id="roomLabel">—</div><div id="roomInvite" class="room-invite"><code id="roomCodeDisplay">—</code><button type="button" class="invite-copy" onclick="copyRoomInvite()" aria-label="Copier le lien d’invitation" title="Copier le lien">Copier le lien</button></div></div>
     </div>
     <div class="topbar-right">
-      <div class="net-wrap"><button id="netBadge" class="net-badge" onclick="toggleQualityPanel()" title="Statistiques réseau"><span class="dot"></span> Connexion</button><div id="qualityPanel" class="pop-panel"><b>Qualité vidéo</b><label><input type="checkbox" id="autoQuality" checked> Automatique</label><select id="manualQuality" disabled><option value="120">120p</option><option value="240">240p</option><option value="360" selected>360p</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option></select><div id="qualityStats">Ping — · perte —</div></div></div>
+      <div class="net-wrap"><button id="netBadge" class="net-badge" onclick="toggleQualityPanel()" title="Statistiques réseau"><span class="dot"></span> Connexion</button><div id="qualityPanel" class="pop-panel"><b>Ta connexion</b><span class="muted">Qualité vidéo que tu envoies, adaptée automatiquement à ton réseau.</span><label><input type="checkbox" id="autoQuality" checked> Automatique</label><select id="manualQuality" disabled><option value="120">120p</option><option value="240">240p</option><option value="360" selected>360p</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option></select><div id="qualityStats">Ping — · perte —</div></div></div>
       <div id="clock" class="muted"></div>
       <div class="support-wrap call-support">
         <button type="button" class="support-trigger" data-support-trigger aria-haspopup="true" aria-expanded="false" aria-controls="supportMenuCall" aria-label="Aide et informations">Aide</button>
@@ -145,7 +145,7 @@
       <div class="avatar" id="remoteAvatar">?</div>
       <div class="label" id="remoteLabel">En attente…</div>
       <div class="hand hidden" id="remoteHand">✋</div>
-      <span class="tile-status" id="remoteMicStatus" aria-label="Micro coupé">🎙̸</span>
+      <span class="tile-status" id="remoteMicStatus" aria-label="Micro coupé" title="Micro coupé"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/><path d="M4 4l16 16"/></svg></span>
       <div class="quality-tag" id="remoteQuality"></div>
     </div>
     <div class="tile" id="selfTile">
@@ -153,7 +153,7 @@
       <div class="avatar" id="selfAvatar">?</div>
       <div class="label" id="selfLabel">Moi</div>
       <div class="hand hidden" id="selfHand">✋</div>
-      <span class="tile-status hidden" id="selfMicStatus" aria-label="Micro coupé">🎙̸</span>
+      <span class="tile-status hidden" id="selfMicStatus" aria-label="Micro coupé" title="Micro coupé"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/><path d="M4 4l16 16"/></svg></span>
       <div class="quality-tag" id="selfQuality"></div>
     </div>
   </main>
@@ -232,19 +232,20 @@
 
 <script src="js/peerjs.min.js?v=7"></script>
 <script src="js/zip-core.js?v=2"></script>
-<script src="js/script.js?v=26"></script>
+<script src="js/script.js?v=27"></script>
 <script src="js/extras.js?v=6"></script>
-  <script src="js/quality.js?v=8"></script>
-<script src="js/call-ui.js?v=11"></script>
+  <script src="js/quality.js?v=9"></script>
+<script src="js/call-ui.js?v=12"></script>
 <script src="js/fix.js?v=7"></script>
 <script src="js/menu.js?v=1"></script>
 <script src="js/tuto.js?v=3"></script>
 <script src="js/controls.js?v=1"></script>
 <script src="js/hardening.js?v=1"></script>
-<script src="js/more-menu.js?v=2"></script>
+<script src="js/more-menu.js?v=3"></script>
 <script src="js/join-flow.js?v=1"></script>
-<script src="js/presence.js?v=1"></script>
+<script src="js/presence.js?v=2"></script>
 <script src="js/tile-layout.js?v=1"></script>
+<script src="js/stability.js?v=1"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8607d2a720d14b038279025b2b5a82e5","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>

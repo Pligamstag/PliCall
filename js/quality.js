@@ -272,9 +272,9 @@ updateNetBadge = function () {
   const L = LADDER[qc.level];
   b.className = 'net-badge ' + (!qc.live ? '' : qc.level >= 4 ? 'ok' : qc.level >= 2 ? 'warn' : 'bad');
   b.innerHTML = '<span class="dot"></span> ' +
-    (qc.live ? (qc.manual ? 'Manuel · ' + qc.manualHeight + 'p' : 'Auto · ' + L.name) + (qc.saver ? ' · éco' : '') + ' · ' + (qc.rtt == null ? '—' : Math.round(qc.rtt*1000)+' ms') : 'Connexion…');
+    (qc.live ? 'Ta connexion · ' + (qc.manual ? 'Manuel ' + qc.manualHeight + 'p' : 'Auto ' + L.name) + (qc.saver ? ' · éco' : '') + ' · ' + (qc.rtt == null ? '—' : Math.round(qc.rtt*1000)+' ms') : 'Ta connexion…');
   b.title = qc.live
-    ? 'Perte ' + Math.round((qc.loss || 0) * 100) + ' % · ping ' + Math.round((qc.rtt || 0) * 1000) + ' ms' +
+    ? 'Ta connexion — qualité vidéo que tu envoies. Perte ' + Math.round((qc.loss || 0) * 100) + ' % · ping ' + Math.round((qc.rtt || 0) * 1000) + ' ms' +
       (qc.kbps != null ? ' · envoi ' + Math.round(qc.kbps) + ' kb/s' : '')
     : '';
 };

@@ -32,9 +32,9 @@
   const L = (a, b) => fr() ? a : b;
 
   const PING_MS = 2000;
-  const SUSPECT_MS = 7000;
-  const GONE_MS = 14000;
-  const LOCAL_GONE_MS = 30000; // invité : filet local si l'hôte ne tranche pas
+  const SUSPECT_MS = 15000;
+  const GONE_MS = 45000;
+  const LOCAL_GONE_MS = 60000; // invité : filet local si l'hôte ne tranche pas
 
   const lastSeenByPeer = new Map();
   const lastSeenByMember = new Map();
@@ -613,7 +613,7 @@
                       (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed')) {
                     handleHostLost('signal hôte perdu (ICE)');
                   }
-                }, 5000);
+                }, 20000);
               } else if (member && isHost) {
                 setTimeout(() => {
                   if (intentionalHangup || !isHost) return;
@@ -622,7 +622,7 @@
                       (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed')) {
                     hostRemoveGone(m.id, 'lost');
                   }
-                }, 5000);
+                }, 20000);
               }
             }
           });
@@ -748,30 +748,35 @@
      FERMETURE BRUTALE D'ONGLET / DÉPART
      ---------------------------------------------------------- */
   window.addEventListener('pagehide', () => {
+    // Mobile : changer d'app, verrouiller l'écran ou mettre l'onglet
+    // en cache déclenche pagehide sans départ réel. On n'annonce donc
+    // RIEN : le heartbeat des autres applique la grâce de présence
+    // (instable à 15 s, retrait à 45 s), et le retour au premier plan
+    // reprend l'appel. Un onglet vraiment fermé est retiré par cette
+    // même grâce, sans tuile fantôme définitive.
     if (!inCall()) return;
     pageHiddenBye = true;
-    try {
-      if (isHost) {
-        sendToAll({ type: 'host-left', host: localMemberId,
-          members: sortedMembers().map(m => ({ ...m })),
-          bans: [...bannedMembers.entries()],
-          pending: typeof serializePendingApprovals === 'function' ? serializePendingApprovals() : [],
-          decisions: typeof serializeApprovalDecisions === 'function' ? serializeApprovalDecisions() : [] });
-      } else {
-        sendToAll({ type: 'member-left', member: localMemberId });
-      }
-    } catch (_) {}
   });
   window.addEventListener('pageshow', (e) => {
     if (e && e.persisted && pageHiddenBye) {
       pageHiddenBye = false;
-      // Restauré depuis le cache : les autres nous ont retiré,
-      // on repart proprement de l'accueil avec le code conservé.
-      try { hangup(); } catch (_) {}
+      // Restauré depuis le cache : on est toujours dans l'appel.
+      // On renvoie un signe de vie immédiat à tout le monde.
+      try {
+        sendToAll({ type: 'presence-ping', member: localMemberId,
+          name: myName, isHost, ts: now() });
+      } catch (_) {}
       if (typeof toast === 'function') {
-        toast(L('Appel interrompu, vous pouvez rejoindre à nouveau',
-                'Call interrupted, you can join again'));
+        toast(L('De retour dans l’appel', 'Back in the call'));
       }
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && inCall()) {
+      try {
+        sendToAll({ type: 'presence-ping', member: localMemberId,
+          name: myName, isHost, ts: now() });
+      } catch (_) {}
     }
   });
 
