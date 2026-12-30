@@ -39,6 +39,19 @@
   if (typeof addPendingApproval === 'function') {
     const _addPendingApproval = addPendingApproval;
     addPendingApproval = function (d, conn) {
+      if (isHost && intentionalHangup) {
+        // Hôte en train de partir (délai d'envoi du host-left) :
+        // ne pas approuver en fantôme, renvoyer la demande vers
+        // la migration / le nouvel hôte qui reprendra le code.
+        try {
+          conn.send({ type: 'host-left', host: localMemberId,
+            members: sortedMembers().map(m => ({ ...m })),
+            bans: [...bannedMembers.entries()],
+            pending: typeof serializePendingApprovals === 'function' ? serializePendingApprovals() : [],
+            decisions: typeof serializeApprovalDecisions === 'function' ? serializeApprovalDecisions() : [] });
+        } catch (_) {}
+        return;
+      }
       const member = String((d && d.member) || '');
       const peerId = String((conn && conn.peer) || '');
       const prior = typeof approvalRegistry !== 'undefined'
@@ -304,6 +317,10 @@
         if (typeof approvalRefusedPending !== 'undefined') approvalRefusedPending = true;
         if (typeof waitingForApproval !== 'undefined') waitingForApproval = false;
         showWaiting('refused', d.message);
+        // Refus définitif : caméra/micro ne restent pas allumés
+        // derrière l'écran de refus.
+        try { if (localStream) localStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+        try { if (peer && !peer.destroyed) peer.destroy(); } catch (_) {}
         return;
       }
       if (d && d.type === 'join-approved' && !isHost) hideWaiting();
@@ -380,7 +397,7 @@
     // Course approbation/appel : l'invité approuvé appelle avant que
     // l'enregistrement soit visible partout.
     if (typeof approvalRegistry !== 'undefined' &&
-        [...approvalRegistry.values()].some(x => x.peerId === peerId && x.state !== 'rejected')) return true;
+        [...approvalRegistry.values()].some(x => x.peerId === peerId && x.state === 'approved')) return true;
     return false;
   };
   if (typeof attachRemote === 'function') {

@@ -185,7 +185,7 @@
     return true;
   }
   function autoApprove(member, conn, name, token) {
-    if (!isHost) return false;
+    if (!isHost || intentionalHangup) return false; // hôte en départ : le nouvel hôte reconnaîtra
     if (isBannedOrRefused(member, name)) return false;
     const prior = approvedTokens.get(member);
     const known = roomMembers.get(member);
@@ -227,7 +227,7 @@
         name: rec.name, order: rec.order, message: ''
       });
     }
-    bindApproved(member, token, rec.name, rec.order);
+    if (token && String(token).length >= 16) bindApproved(member, token, rec.name, rec.order);
     candidateTokens.delete(member);
     try {
       if (conn && conn.open) conn.send({
@@ -427,12 +427,14 @@
           !list.some(x => x && String(x.member) === String(localMemberId))) {
         list.unshift({ member: localMemberId, approved: true,
           name: myName || '', order: 0, peerId: '',
-          returnToken: myToken, roomSession: hostRoomSession });
+          returnTokenHash: hashToken(myToken), roomSession: hostRoomSession });
       }
       for (const x of list) {
         const rec = x && approvedTokens.get(String(x.member));
         if (rec && x.approved) {
-          x.returnToken = rec.token;
+          // Empreinte seulement : le jeton en clair diffusé à tous
+          // permettrait d'usurper le retour d'un autre participant.
+          x.returnTokenHash = rec.tokenHash || (rec.token ? hashToken(rec.token) : null);
           x.roomSession = rec.roomSession || hostRoomSession;
         }
       }
@@ -855,6 +857,17 @@
       if (d.type === 'join-request' && isHost) {
         const member = String(d.member || '');
         const cand = candidateTokens.get(member);
+        // Déjà membre accepté de cette salle (reconnexion après
+        // migration/crash) : jamais de nouvelle carte d'attente,
+        // même si son jeton n'a pas encore été lié ici.
+        if (member && member !== localMemberId &&
+            roomMembers.has(member) &&
+            !isBannedOrRefused(member, d.name)) {
+          const prior = approvedTokens.get(member);
+          autoApprove(member, conn, d.name,
+            (cand && cand.token) || (prior && prior.token) || '');
+          return;
+        }
         if (cand && cand.validated &&
             recognized(member, cand.token, null) &&
             !isBannedOrRefused(member, d.name)) {
@@ -865,6 +878,9 @@
       }
       if (d.type === 'join-approved' && !isHost) {
         approvedOnce = true;
+        // Migration terminée : sans ce nettoyage, un second départ
+        // d'hôte serait ignoré pour toujours.
+        try { migrationInProgress = false; hostRetryCount = 0; } catch (_) {}
         waitingMigration = false;
         unavailableAttempts = 0;
         if (d.roomSession) myRoomSession = String(d.roomSession);
@@ -891,9 +907,9 @@
         // gardent leur jeton valable pour le même appel.
         if (Array.isArray(d.decisions)) {
           for (const x of d.decisions) {
-            if (x && x.member && x.approved && x.returnToken) {
+            if (x && x.member && x.approved && (x.returnTokenHash || x.returnToken)) {
               approvedTokens.set(String(x.member), {
-                token: String(x.returnToken),
+                token: null, tokenHash: String(x.returnTokenHash || hashToken(x.returnToken)),
                 name: String(x.name || ''), order: Number(x.order) || 0,
                 roomSession: x.roomSession || hostRoomSession
               });
@@ -912,7 +928,16 @@
       }
       if (d.type === 'media-restart-request') {
         const sender = conn && conn.peer;
-        if (sender && inCall()) {
+        // Anti-abus : seulement un membre accepté de cette salle,
+        // débit plafonné par pair (sinon relances en boucle).
+        const known = sender && [...roomMembers.values()]
+          .some(m => m.peerId === sender && m.id !== localMemberId);
+        const t = Date.now();
+        if (!window.__pliRestartRate) window.__pliRestartRate = new Map();
+        const hits = (window.__pliRestartRate.get(sender) || [])
+          .filter(x => t - x < 10000);
+        if (sender && known && inCall() && hits.length < 6) {
+          hits.push(t); window.__pliRestartRate.set(sender, hits);
           markReconnecting(sender);
           redialPeer(sender, 'demande pair');
         }

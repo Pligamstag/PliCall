@@ -168,6 +168,14 @@
     }
   };
 
+  if (typeof hangup === 'function') {
+    const _hangupAudioShare = hangup;
+    hangup = function () {
+      if (audioShare) stopAudioShare(true);
+      return _hangupAudioShare.apply(this, arguments);
+    };
+  }
+
   /* ----------------------------------------------------------
      2b. ARRIÈRE-PLAN FLOU : jamais d'état trompeur.
          Sans caméra active, en partage d'écran ou en économie,

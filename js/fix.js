@@ -6,7 +6,32 @@
   const guard = () => { switching = true; clearTimeout(t); t = setTimeout(() => { switching = false; }, 4000); };
 
   const _lost = handleHostLost;
+  let hostLostTimer = null;
   handleHostLost = function (reason, signaled) {
+    if (!signaled && !isHost && !intentionalHangup &&
+        typeof migrationInProgress !== 'undefined' && !migrationInProgress) {
+      // Fermeture non signalée du canal hôte : l'hôte peut être
+      // en pleine reconnexion/reprise de l'ID de salle (migration,
+      // signaling). Élire tout de suite crée un double hôte qui se
+      // dispute le code. Grâce courte, puis migration si le canal
+      // vers pli-CODE n'est pas revenu.
+      if (hostLostTimer) return;
+      const codeAtLoss = roomCode;
+      hostLostTimer = setTimeout(() => {
+        hostLostTimer = null;
+        if (intentionalHangup || isHost || migrationInProgress ||
+            roomCode !== codeAtLoss) return;
+        const hostConn = typeof roomDataConnections !== 'undefined'
+          ? roomDataConnections.get('pli-' + roomCode) : null;
+        if (hostConn && hostConn.open) {
+          dbg('Migration annulée : canal hôte revenu');
+          return;
+        }
+        _lost(reason, signaled);
+      }, 2500);
+      dbg('Perte hôte non signalée : grâce 2,5 s avant migration');
+      return;
+    }
     if (!signaled) {
       if (switching) { dbg('Migration ignorée (bascule/reconnexion en cours)'); return; }
       // Un invité qui n'a encore jamais reçu l'autre personne n'a aucune salle à reprendre.

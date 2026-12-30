@@ -46,7 +46,8 @@
     const _add = addChatMsg;
     addChatMsg = function (author, text, self) {
       const r = _add.apply(this, arguments);
-      if (!self && typeof playUiSound === 'function') playUiSound('message');
+      if (!self && typeof playUiSound === 'function' &&
+          (typeof notificationSettings === 'undefined' || notificationSettings.messageSound)) playUiSound('message');
       return r;
     };
   }
@@ -251,6 +252,14 @@
     const _handleRoomData = handleRoomData;
     handleRoomData = function (d, conn) {
       if (d && d.type === 'vq') {
+        if (!Number.isInteger(d.level) || d.level < 0 || d.level > 7) return;
+        const vqPeer = String((conn && conn.peer) || 'unknown');
+        const vqNow = Date.now();
+        if (!window.__pliVqRate) window.__pliVqRate = new Map();
+        const vqHits = (window.__pliVqRate.get(vqPeer) || [])
+          .filter(x => vqNow - x < 10000);
+        if (vqHits.length >= 20) return;
+        vqHits.push(vqNow); window.__pliVqRate.set(vqPeer, vqHits);
         try {
           const member = d.member && typeof roomMembers !== 'undefined'
             ? roomMembers.get(String(d.member)) : null;

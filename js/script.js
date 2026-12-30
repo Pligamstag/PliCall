@@ -349,9 +349,15 @@ function startPeer(relayOnly, peerIdRetry = 0) {
       showJoinError('Impossible de joindre le serveur de connexion (réseau qui le bloque ?). Essayez avec un autre réseau (4G, partage de connexion), puis réessayez.');
     }
   }, 15000);
+  // Jamais deux objets Peer vivants : un ancien peer oublié garde
+  // l'ID de la salle, accepte les invités en fantôme et empêche le
+  // nouvel hôte de reprendre le code (double hôte).
+  if (peer && !peer.destroyed) { try { peer.destroy(); } catch (_) {} }
   peer = isHost ? new Peer(hostId, peerConfig) : new Peer(peerConfig);
+  const me = peer;
 
   peer.on('open', (id) => {
+    if (me !== peer) return; // peer périmé remplacé
     peerOpened = true;
     clearTimeout(openTimer);
     dbg('Serveur joint, mon id = ' + id);
@@ -370,6 +376,7 @@ function startPeer(relayOnly, peerIdRetry = 0) {
 
   // L'hôte reçoit l'appel et le canal de données
   peer.on('call', (call) => {
+    if (me !== peer) { try { call.close(); } catch (_) {} return; }
     const recognizedReturn = window.__pliResilience &&
       window.__pliResilience.isRecognizedCall(call);
     if (!recognizedReturn && typeof canAcceptPeerCall === 'function' && !canAcceptPeerCall(call.peer)) { try { call.close(); } catch (_) {} return; }
@@ -378,9 +385,7 @@ function startPeer(relayOnly, peerIdRetry = 0) {
     currentCall = call;
     attachRemote(call);
   });
-  peer.on('connection', (conn) => setupData(conn));
-
-  const me = peer;
+  peer.on('connection', (conn) => { if (me === peer) setupData(conn); });
   peer.on('disconnected', () => {
     if (me !== peer) return;   // ancien peer remplacé (bascule relais) : on ne le reconnecte pas
     const delay = Math.min(8000, 800 * Math.pow(2, Math.min(redials, 3)));
@@ -389,6 +394,7 @@ function startPeer(relayOnly, peerIdRetry = 0) {
   });
 
   peer.on('error', (err) => {
+    if (me !== peer) return; // erreur d'un peer périmé
     console.error(err);
     dbg('Erreur PeerJS : ' + err.type);
     if (err.type === 'unavailable-id') {
@@ -708,6 +714,16 @@ function handleRoomData(data, conn) {
     if (isHost) for (const [id, member] of roomMembers) if (member.peerId === conn.peer) roomMembers.delete(id);
     if (isHost) { broadcastRoomState(); updateParticipantCount(); }
   } else if (data.type === 'host-left') {
+    // host-left retardé d'un ANCIEN hôte (déjà remplacé) : ne pas
+    // migrer une deuxième fois, sinon double hôte. Les décisions
+    // de migration ont déjà été importées par les couches externes.
+    const currentHost = [...roomMembers.values()]
+      .find(m => m.isHost && m.id !== localMemberId);
+    if (!isHost && data.host && currentHost &&
+        String(data.host) !== String(currentHost.id)) {
+      dbg('host-left ancien hôte ignoré (nouvel hôte déjà en place)');
+      return;
+    }
     if (Array.isArray(data.members)) {
       roomMembers.clear();
       data.members.forEach(m => { if (m?.id) roomMembers.set(m.id, { id:String(m.id), peerId:m.peerId, name:String(m.name||'Anonyme'), isHost:!!m.isHost, order:Number(m.order)||0 }); });

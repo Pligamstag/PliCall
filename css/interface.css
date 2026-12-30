@@ -643,3 +643,16 @@ body.tuto-open .join-card{z-index:auto}
 }
 #stage.stage-grid>.remote-mesh-tile .remote-conn,
 #stage.stage-spotlight>.remote-mesh-tile .remote-conn{left:10px;bottom:52px}
+
+/* Audit A à Z 30/12/2026 (nuit) — menus, panneaux, badges */
+/* backdrop-filter sur #bar créait un bloc conteneur pour les menus
+   fixed (Plus/Réactions/Écran décalés, rognés 461-780 px). */
+#bar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+@media(max-width:780px){
+  .net-wrap .pop-panel{left:8px;right:auto;width:min(250px,calc(100vw - 16px))}
+}
+@media(max-height:480px){
+  #topbar .topbar-left{display:flex!important}
+}
+/* Badge demandes en attente à gauche, compteur participants à droite */
+#btnPeople .approval-count{left:5px;right:auto}

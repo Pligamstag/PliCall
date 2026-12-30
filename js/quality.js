@@ -82,7 +82,10 @@ function qcPeerConnections() {
   return pcs;
 }
 function qcConnectionCount() {
-  return Math.max(1, qcPeerConnections().length);
+  const connected = qcPeerConnections().filter(pc =>
+    pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed' ||
+    pc.connectionState === 'connected');
+  return Math.max(1, connected.length);
 }
 setQuality = function () {};                       // l'ancien choix manuel est remplacé par l'algorithme
 
@@ -121,7 +124,8 @@ function qcDecide(m) {
   const severe = loss > 0.18 || rtt > 1.5 || (aob && aob < need * 0.5);
   const bad = severe || loss > 0.06 || rtt > 0.7 || m.limit === 'cpu' ||
     (m.limit === 'bandwidth' && loss > 0.02) || (aob && aob < need * 0.85);
-  const good = !bad && loss < 0.02 && rtt < 0.35 && (qc.level > 0 || !m.aob || m.aob > 100000);
+  const measured = m.loss != null || m.rtt != null || m.aob != null;
+  const good = measured && !bad && loss < 0.02 && rtt < 0.35 && (qc.level > 0 || !m.aob || m.aob > 100000);
   if (Date.now() < qc.hold) return;                // laisse le temps aux mesures de refléter le changement
   qc.bad = bad ? qc.bad + 1 : 0;
   if (good) qc.good++; else if (bad) qc.good = 0;
@@ -134,6 +138,9 @@ function qcDecide(m) {
   // reste possible automatiquement seulement quand l'utilisateur a coupé/omis sa caméra.
   const floor = (qc.saver || loss > 0.25) ? 0
     : (typeof isCamOn !== 'undefined' && isCamOn) ? 1 : 0;
+  // Caméra coupée : ne pas grimper à l'aveugle, repartir du niveau
+  // actuel à la réactivation plutôt qu'en 1080p sur réseau faible.
+  if ((typeof isCamOn === 'undefined' || !isCamOn) && to > qc.level) to = qc.level;
   to = Math.max(floor, Math.min(qc.max, to));
 
   if (to === qc.level) {                           // réseau stable depuis longtemps : on redevient plus audacieux
@@ -187,13 +194,14 @@ async function qcApply(pc) {
   const sharing = typeof isScreenSharing !== 'undefined' && isScreenSharing;
   if (qc.manual && !qc.saver) {
     const manualHeight = qc.manualHeight || 360;
-    const totalVideo = ({120:60000,240:180000,360:380000,480:650000,720:1400000,1080:2600000})[manualHeight] || 380000;
+    let totalVideo = ({120:60000,240:180000,360:380000,480:650000,720:1400000,1080:2600000})[manualHeight] || 380000;
+    if (sharing) totalVideo = Math.min(totalVideo, manualHeight <= 480 ? 350000 : manualHeight <= 720 ? 800000 : 1600000);
     const mh = vs ? (vs.track.getSettings().height || manualHeight) : manualHeight;
     const mkey = 'manual|' + manualHeight + '|' + count + '|' + mh;
     if (!qc.appliedByPc) qc.appliedByPc = new WeakMap();
     if (qc.appliedByPc.get(pc) === mkey) return;
     qc.appliedByPc.set(pc, mkey);
-    if (vs) await qcTweak(vs, e => { e.active = true; e.priority = 'low'; e.networkPriority = 'low'; e.maxBitrate = Math.round(totalVideo / count); e.maxFramerate = manualHeight >= 720 ? 30 : 24; e.scaleResolutionDownBy = Math.max(1, mh / manualHeight); });
+    if (vs) await qcTweak(vs, e => { e.active = true; e.priority = 'low'; e.networkPriority = 'low'; e.maxBitrate = Math.round(totalVideo / count); e.maxFramerate = sharing ? 15 : (manualHeight >= 720 ? 30 : 24); e.scaleResolutionDownBy = Math.max(1, mh / manualHeight); });
     if (as) await qcTweak(as, e => { e.maxBitrate = Math.max(16000, Math.round(32000 / count)); e.priority = 'high'; e.networkPriority = 'high'; });
     qc.applied = mkey; return;
   }

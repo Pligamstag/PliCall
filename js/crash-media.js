@@ -256,6 +256,7 @@
               ' You stay in the call in listen/chat mode.'));
       } finally { micBusy = false; }
       if (!actualMic()) micWanted = false;
+      if (window.__pliRefreshScreenAudioMix) window.__pliRefreshScreenAudioMix();
       syncUI();
     };
   }

@@ -807,13 +807,22 @@
             sendToAll({ type: 'member-left', member: localMemberId });
           }
         } catch (_) {}
-        const peerAtHangup = peer;
+        const codeAtHangup = roomCode;
+        const memberAtHangup = localMemberId;
         setTimeout(() => {
           // hangupPending reste vrai pendant la délégation, sinon
-          // le hangup différé se relance en boucle. Si un nouvel
-          // appel a démarré entre-temps, ne pas le tuer.
-          try { if (peer === peerAtHangup) hangup(); }
-          finally { hangupPending = false; }
+          // le hangup différé se relance en boucle. Ne pas tuer un
+          // nouvel appel démarré entre-temps, mais un simple
+          // remplacement d'objet peer (reconnexion signaling)
+          // pendant ces 250 ms ne doit pas annuler le départ :
+          // sinon un hôte fantôme garde l'ID de la salle et le
+          // nouvel hôte ne peut jamais reprendre le code.
+          try {
+            if (intentionalHangup && roomCode === codeAtHangup &&
+                localMemberId === memberAtHangup) hangup();
+            else if (typeof dbg === 'function')
+              dbg('Départ différé annulé (nouvel appel ou état changé)');
+          } finally { hangupPending = false; }
         }, 250);
         return;
       }

@@ -433,14 +433,14 @@
       if (d && d.type === 'recording') {
         recBadge(!!d.value, false);
         toast(d.value
-          ? L((d.author || 'Un participant') + ' a commencé un enregistrement local de l’appel.',
-              (d.author || 'A participant') + ' started a local recording of the call.')
+          ? L((String(d.author || 'Un participant').slice(0, 40)) + ' a commencé un enregistrement local de l’appel.',
+              (String(d.author || 'A participant').slice(0, 40)) + ' started a local recording of the call.')
           : L('Enregistrement arrêté.', 'Recording stopped.'));
         return;
       }
       if (d && d.type === 'video-share') {
         toast(d.value
-          ? L((d.author || 'Un participant') + ' partage une vidéo.', (d.author || 'A participant') + ' is sharing a video.')
+          ? L((String(d.author || 'Un participant').slice(0, 40)) + ' partage une vidéo.', (String(d.author || 'A participant').slice(0, 40)) + ' is sharing a video.')
           : L('Partage vidéo arrêté.', 'Video sharing stopped.'));
         return;
       }
