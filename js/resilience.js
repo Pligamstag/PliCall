@@ -376,7 +376,8 @@
       const r = _approveJoin.apply(this, arguments);
       const reg = (typeof approvalRegistry !== 'undefined')
         ? approvalRegistry.get(key) : null;
-      if (reg && reg.state === 'approved' && cand && cand.token) {
+      if (reg && reg.state === 'approved' && cand && cand.token &&
+          (!cand.peerId || !item || cand.peerId === item.peerId)) {
         bindApproved(key, cand.token, reg.name, reg.order);
         candidateTokens.delete(key);
         const conn = (item && item.conn) ||
@@ -842,7 +843,8 @@
         }
         const ok = recognized(member, token, d.roomSession);
         candidateTokens.set(member, {
-          token, validated: ok, name: String(d.name || '').slice(0, 80)
+          token, validated: ok, name: String(d.name || '').slice(0, 80),
+          peerId: conn && conn.peer
         });
         if (ok) {
           // Déjà en attente (demande arrivée avant) : on accepte
@@ -862,13 +864,13 @@
         // même si son jeton n'a pas encore été lié ici.
         if (member && member !== localMemberId &&
             roomMembers.has(member) &&
+            cand && cand.validated && cand.peerId === (conn && conn.peer) &&
+            recognized(member, cand.token, null) &&
             !isBannedOrRefused(member, d.name)) {
-          const prior = approvedTokens.get(member);
-          autoApprove(member, conn, d.name,
-            (cand && cand.token) || (prior && prior.token) || '');
+          autoApprove(member, conn, d.name, cand.token);
           return;
         }
-        if (cand && cand.validated &&
+        if (cand && cand.validated && cand.peerId === (conn && conn.peer) &&
             recognized(member, cand.token, null) &&
             !isBannedOrRefused(member, d.name)) {
           autoApprove(member, conn, d.name, cand.token);

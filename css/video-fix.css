@@ -1,0 +1,78 @@
+/* Pli Call — correctifs vidéos 31/12/2026 (chargé en dernier)
+   Vidéos buggées signalées par Samy : recadrages, mini-fenêtre
+   géante, badges cachés, interface masquée incomplète. */
+
+/* Image entière, jamais recadrée : personne, grille, épinglées,
+   bande, mini-fenêtre, partage (y compris repli sur tuile mesh). */
+#stage>.remote-mesh-tile video,
+#stage.stage-grid>.remote-mesh-tile video,
+#stage.stage-spotlight>.tile-pinned-main video,
+#stage.stage-multi-pin>.tile-pinned-main video,
+#stage.stage-multi-pin>.tile-strip video,
+#stage>.tile.tile-floating video,
+#stage>.remote-screen-tile video,
+#stage>.self-screen-tile video,
+#stage>.remote-screen-tile.tile-strip video,
+#stage>.self-screen-tile.tile-strip video{
+  object-fit:contain!important;background:#000}
+
+/* Mini-fenêtre : taille pilotée par variables, jamais 100% viewport,
+   position inline du drag respectée, tactile sans scroll. */
+#stage>.tile.tile-floating{
+  width:var(--float-w,320px)!important;height:auto!important;
+  max-height:calc(100dvh - 16px);touch-action:none}
+#stage>.tile.tile-floating .remote-conn{left:10px;bottom:52px}
+#stage>.tile.tile-floating .tile-status{right:26px;bottom:10px}
+
+/* Son propre partage : cliquable/épinglable/déplaçable partout. */
+#stage>.self-screen-tile{pointer-events:auto!important}
+#stage.stage-share-grid:not(.stage-grid)>.self-screen-tile,
+#stage.stage-spotlight>.self-screen-tile.tile-pinned-main,
+#stage.stage-multi-pin>.self-screen-tile.tile-pinned-main,
+#stage>.tile.tile-floating.self-screen-tile{
+  left:auto!important;right:auto!important;top:auto!important;
+  bottom:auto!important;max-width:none!important;min-width:0!important}
+#stage>.tile.tile-floating.self-screen-tile{
+  width:var(--float-w,320px)!important}
+
+/* Bouton Activer le son en overlay, ne déforme plus la tuile. */
+.tile .unmute-btn{position:absolute;left:50%;bottom:56px;transform:translateX(-50%);
+  z-index:12;min-height:44px;padding:10px 18px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.4);background:rgba(8,9,18,.85);
+  color:#fff;font-weight:700;cursor:pointer;white-space:nowrap}
+
+/* Badge micro distant : hors du coin de l'aperçu local. */
+#stage:not(.stage-grid):not(.stage-spotlight):not(.stage-multi-pin)
+  >.remote-mesh-tile .tile-status{right:auto;left:10px;bottom:52px}
+
+/* Interface masquée / idle : rien de visible ni cliquable ni focusable,
+   curseur visible dès que la barre l'est. */
+#call.ui-hidden #topbar,#call.ui-hidden #bar{
+  visibility:hidden!important;pointer-events:none!important}
+#call.ui-hidden #topbar *,#call.ui-hidden #bar *{pointer-events:none!important}
+#call.idle{cursor:default}
+#call.ui-hidden #stage{padding-top:10px!important;padding-bottom:10px!important}
+#uiHideArrow{width:44px;min-height:68px}
+@media(max-width:780px){
+  #call:has(#chatPanel.open) #uiHideArrow,
+  #call:has(#peoplePanel.open) #uiHideArrow{right:calc(100vw - 44px)}
+}
+
+/* Barre 461–780px : deux lignes, Quitter/Plus toujours visibles. */
+@media(min-width:461px) and (max-width:780px){
+  #bar{flex-wrap:wrap!important;overflow-x:visible!important;
+    justify-content:center;row-gap:6px}
+}
+
+/* Panneau qualité borné au viewport sur mobile. */
+@media(max-width:780px){
+  .net-wrap .pop-panel{position:fixed!important;left:8px!important;
+    right:8px!important;width:auto!important;max-width:none!important}
+  .screen-menu{bottom:calc(132px + env(safe-area-inset-bottom))!important}
+}
+
+/* Petites tuiles : badges qui ne se recouvrent pas. */
+#stage>.tile-strip .quality-tag,
+#stage>.tile-floating .quality-tag{max-width:calc(100% - 110px)}
+.tile-pop-btn{top:8px;right:52px}
+#selfTile .tile-pop-btn{right:8px;top:52px}

@@ -321,7 +321,7 @@ function qcJitter(pc) {
   const unstable = loss > 0.04 || rtt > 0.5;
   pc.getReceivers().forEach(r => {
     const kind = r.track && r.track.kind;
-    const ms = catchingUp ? 0
+    const ms = catchingUp ? (kind === 'audio' ? 30 : 0)
       : unstable ? (kind === 'audio' ? 120 : 150)
       : loss > 0.015 ? 80
       : (kind === 'audio' ? 30 : 50);

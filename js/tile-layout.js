@@ -36,7 +36,8 @@
   const tiles = () => {
     const s = stage(); if (!s) return [];
     return [...s.querySelectorAll(':scope > .tile')].filter(t =>
-      t.id !== 'remoteTile' && !t.classList.contains('gone'));
+      t.id !== 'remoteTile' && !t.classList.contains('gone') &&
+      !t.classList.contains('tile-floating'));
   };
   const tileId = (t) => t.id === 'selfTile' ? 'self'
     : t.id === 'selfScreenTile' ? '__screen' : (t.dataset.peer || null);
@@ -275,8 +276,10 @@
         s.style.gridTemplateRows = 'repeat(' + pinCount + ',minmax(0,1fr))' +
           (others.length ? ' 104px' : '');
       } else {
-        s.style.gridTemplateColumns = 'repeat(' + pinCount + ',minmax(0,1fr))';
+        const cols = Math.max(pinCount, others.length);
+        s.style.gridTemplateColumns = 'repeat(' + cols + ',minmax(0,1fr))';
         s.style.gridTemplateRows = 'minmax(0,1fr)' + (others.length ? ' 124px' : '');
+        s.dataset.pinCols = String(cols);
       }
     } else if (s.dataset.multiTemplates === '1') {
       s.style.gridTemplateColumns = '';
@@ -287,6 +290,10 @@
     for (const t of list) {
       const id = tileId(t);
       t.classList.toggle('tile-pinned-main', pinnedIds.has(id));
+      if (multi && pinnedIds.has(id) && !(window.matchMedia && window.matchMedia('(max-width:780px)').matches)) {
+        const cols = Number(s.dataset.pinCols || pinCount);
+        t.style.gridColumn = 'span ' + Math.max(1, Math.floor(cols / pinCount));
+      } else t.style.gridColumn = '';
       t.classList.toggle('tile-strip', pinCount > 0 && !pinnedIds.has(id));
       decorateTile(t);
     }
@@ -340,7 +347,7 @@
       // Glisser-déposer de l'aperçu local : ce n'est pas un clic d'épinglage.
       if (downPos && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) return;
       const t = e.target.closest('#stage > .tile');
-      if (!t || t.id === 'remoteTile') return;
+      if (!t || t.id === 'remoteTile' || t.classList.contains('tile-floating')) return;
       const id = tileId(t);
       if (id) togglePin(id);
     });
@@ -365,6 +372,12 @@
   // Exposé pour les tests locaux (aucun secret).
   window.__pliTileLayout = {
     sync, pinTile, unpinToGrid, togglePin,
+    reset() {
+      pinnedIds.clear(); autoPinId = null; seenScreenKey = null;
+      const s = stage();
+      if (s) { s.style.gridTemplateColumns = ''; s.style.gridTemplateRows = ''; }
+      sync();
+    },
     setSelfTileSize: window.setSelfTileSize,
     state: () => ({ layoutMode, pinnedIds: [...pinnedIds], autoPinId, selfSizeName })
   };

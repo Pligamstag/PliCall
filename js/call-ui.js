@@ -165,7 +165,7 @@ function attachRemote(call){
  }
  const member=getMemberByPeer(pid);if(member)tile.querySelector('.label').textContent=member.name;
  if(isScreenSharing&&screenStream&&call.peerConnection){const outgoing=(typeof screenAudioMix!=='undefined'&&screenAudioMix&&screenAudioMix.track)||screenStream.getAudioTracks()[0];if(outgoing){const as=call.peerConnection.getSenders().find(x=>x.track?.kind==='audio');if(as&&as.track!==outgoing){screenAudioOriginals.push([as,as.track]);as.replaceTrack(outgoing).catch(()=>{})}}/* Caméra conservée : le partage part en second appel dédié (share-ui.js), tuile séparée chez l'autre. */if(window.__pliShareUi&&window.__pliShareUi.sendScreenTo)setTimeout(()=>window.__pliShareUi.sendScreenTo(pid),350);}
- call.on('stream',s=>{meshStreams.set(pid,s);const v=tile.querySelector('video');v.srcObject=s;v.play().catch(()=>{if(!tile.querySelector('.unmute-btn')){const b=document.createElement('button');b.className='unmute-btn';b.textContent='🔊 Activer le son';b.onclick=ev=>{ev.stopPropagation();v.muted=false;v.play().then(()=>b.remove()).catch(()=>{})};tile.append(b)}});tile.querySelector('.avatar').style.display='none';});
+ call.on('stream',s=>{meshStreams.set(pid,s);const v=tile.querySelector('video');v.srcObject=s;Promise.resolve(v.play()).catch(()=>{if(!tile.querySelector('.unmute-btn')){const b=document.createElement('button');b.className='unmute-btn';b.textContent='🔊 Activer le son';b.onclick=ev=>{ev.stopPropagation();v.muted=false;Promise.resolve(v.play()).then(()=>b.remove()).catch(()=>{})};tile.append(b)}});tile.querySelector('.avatar').style.display='none';});
  call.on('close',()=>{if(call._ignoreClose)return; if(meshCalls.get(pid)!==call)return; meshCalls.delete(pid);meshStreams.delete(pid);tile.remove();meshTiles.delete(pid);});
  call.on('error',e=>console.warn('Media mesh',e));
 }
@@ -521,7 +521,7 @@ function showSelfScreenPreview(stream){
   const label=document.createElement('div');label.className='label';label.textContent=SELF_SCREEN_LABELS[appLang]||SELF_SCREEN_LABELS.fr;
   tile.append(video,label);$('stage').insertBefore(tile,$('selfTile'));selfScreenTile=tile;
  }
- const video=selfScreenTile.querySelector('video');video.srcObject=stream;video.play().catch(()=>{});
+ const video=selfScreenTile.querySelector('video');video.srcObject=stream;Promise.resolve(video.play()).catch(()=>{});
  selfScreenTile.querySelector('.label').textContent=SELF_SCREEN_LABELS[appLang]||SELF_SCREEN_LABELS.fr;
 }
 function hideSelfScreenPreview(){
@@ -557,7 +557,7 @@ async function passStartAdaptiveVideo(){
  const input=localStream.getVideoTracks().find(t=>t!==placeholderVideoTrack&&!t._pliPlaceholder);
  if(!input||input.readyState==='ended')return;
  const settings=input.getSettings?.()||{};
- const canvas=document.createElement('canvas');canvas.width=Math.min(640,settings.width||640);canvas.height=Math.min(480,settings.height||480);
+ const canvas=document.createElement('canvas');(()=>{const sw=settings.width||640,sh=settings.height||480,sc=Math.min(1,960/sw,720/sh);canvas.width=Math.max(2,Math.round(sw*sc/2)*2);canvas.height=Math.max(2,Math.round(sh*sc/2)*2)})();
  const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx)return;
  const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([input]);
  try{await video.play()}catch(_){video.srcObject=null;return}
@@ -722,7 +722,7 @@ async function passStartAdaptiveVideo(){
  if(!input||input.readyState==='ended')return;
  let stream=null;
  try{
-  const settings=input.getSettings?.()||{},canvas=document.createElement('canvas');canvas.width=Math.min(640,settings.width||640);canvas.height=Math.min(480,settings.height||480);
+  const settings=input.getSettings?.()||{},canvas=document.createElement('canvas');(()=>{const sw=settings.width||640,sh=settings.height||480,sc=Math.min(1,960/sw,720/sh);canvas.width=Math.max(2,Math.round(sw*sc/2)*2);canvas.height=Math.max(2,Math.round(sh*sc/2)*2)})();
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx)throw Error('Canvas 2D indisponible');
   const sample=document.createElement('canvas');sample.width=80;sample.height=60;const sampleCtx=sample.getContext('2d',{willReadFrequently:true});if(!sampleCtx)throw Error('Mesure luminance indisponible');
   const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([input]);await video.play();
@@ -818,7 +818,7 @@ passStopAdaptiveVideo=async function(){if(adaptiveVideoFrame){cancelAnimationFra
 passStartAdaptiveVideo=async function(){
  if(!adaptiveVideoEnabled||adaptiveVideoTrack||!localStream||!HTMLCanvasElement.prototype.captureStream||isScreenSharing)return;
  const input=localStream.getVideoTracks().find(t=>t!==placeholderVideoTrack&&!t._pliPlaceholder&&!t._pliAdaptive);if(!input||input.readyState==='ended')return;
- let stream=null;try{const settings=input.getSettings?.()||{},canvas=document.createElement('canvas');canvas.width=Math.min(640,settings.width||640);canvas.height=Math.min(480,settings.height||480);const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx)throw Error('Canvas indisponible');ctx.imageSmoothingQuality='high';
+ let stream=null;try{const settings=input.getSettings?.()||{},canvas=document.createElement('canvas');(()=>{const sw=settings.width||640,sh=settings.height||480,sc=Math.min(1,960/sw,720/sh);canvas.width=Math.max(2,Math.round(sw*sc/2)*2);canvas.height=Math.max(2,Math.round(sh*sc/2)*2)})();const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx)throw Error('Canvas indisponible');ctx.imageSmoothingQuality='high';
  adaptiveSampleCanvas=document.createElement('canvas');adaptiveSampleCanvas.width=80;adaptiveSampleCanvas.height=60;adaptiveSampleContext=adaptiveSampleCanvas.getContext('2d',{willReadFrequently:true});if(!adaptiveSampleContext)throw Error('Échantillonnage indisponible');
  const video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([input]);await video.play();stream=canvas.captureStream(24);const output=stream.getVideoTracks()[0];if(!output)throw Error('captureStream sans piste vidéo');output._pliAdaptive=true;adaptiveVideoInput=input;adaptiveVideoElement=video;adaptiveVideoCanvas=canvas;adaptiveVideoContext=ctx;adaptiveVideoStream=stream;adaptiveVideoTrack=output;adaptiveLastMean=adaptiveStats.mean=128;adaptiveGain=1.04;adaptiveGamma=.96;adaptiveContrast=1.02;adaptiveLift=3;
  localStream.removeTrack(input);localStream.addTrack(output);

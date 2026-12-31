@@ -185,7 +185,9 @@ function joinRoom() {
 // ============================================================
 // 3. ENTRÉE DANS L'APPEL
 // ============================================================
+let enterGeneration = 0;
 async function enterCall() {
+  const myGeneration = ++enterGeneration;
   intentionalHangup = false;
   migrationInProgress = false;
   const name = $('name').value.trim();
@@ -225,6 +227,12 @@ async function enterCall() {
   // on entre en mode écoute/chat, activation possible ensuite via les boutons.
   lastMediaError = null;
   localStream = await getLocalMedia(wantMic, wantCam);
+  if (myGeneration !== enterGeneration || intentionalHangup) {
+    // Raccroché pendant l'acquisition : ne pas entrer en fantôme.
+    if (localStream) localStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+    localStream = null;
+    return;
+  }
   ensurePlaceholderTracks(localStream);
   isMicOn = !!realAudioTrack();
   isCamOn = !!realVideoTrack();
@@ -775,6 +783,17 @@ function handleHostLost(reason, signaled = false) {
     if (intentionalHangup || !migrationInProgress) return;
     startPeer(false);
   }, amElected ? 700 : 350);
+  if (!amElected) {
+    const electedId = elected.id;
+    setTimeout(() => {
+      if (intentionalHangup || !migrationInProgress || isHost) return;
+      // L'élu n'a jamais repris la salle : le retirer, réélire.
+      roomMembers.delete(electedId);
+      migrationInProgress = false;
+      dbg('Élu de migration absent, nouvelle élection');
+      handleHostLost('élu absent', true);
+    }, 15000);
+  }
 }
 function restartAsGuest() {
   if (intentionalHangup || !migrationInProgress || isHost) return;
@@ -839,7 +858,7 @@ function attachRemote(call) {
       dbg('lecture : ' + (err && err.name));
       if (err && err.name === 'NotAllowedError') {
         v.muted = true;
-        v.play().catch(() => {});
+        Promise.resolve(v.play()).catch(() => {});
         showUnmuteButton(v);
       }
     });
@@ -973,7 +992,7 @@ async function toggleCam() {
     hideMediaToast();
     dbg('Caméra activée à la demande : ' + (newTrack.label || 'périphérique vidéo'));
     sendCamState();
-    $('local').play().catch(() => {});
+    Promise.resolve($('local').play()).catch(() => {});
   } catch (e) {
     if (cameraStream) cameraStream.getTracks().forEach(t => t.stop());
     const msg = mediaErrorMessage(e);
@@ -1033,7 +1052,7 @@ function showUnmuteButton(v) {
     b.className = 'primary';
     b.textContent = '🔊 Activer le son';
     b.style.cssText = 'position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:6;';
-    b.onclick = () => { v.muted = false; v.play().catch(() => {}); b.remove(); };
+    b.onclick = () => { v.muted = false; Promise.resolve(v.play()).catch(() => {}); b.remove(); };
     $('remoteTile').appendChild(b);
   }
 }
@@ -1480,6 +1499,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---- Quitter ----
 function hangup() {
+  enterGeneration++;
   const wasHost = isHost;
   const endedRoomCode = normalizeRoomCode(roomCode);
   intentionalHangup = true;

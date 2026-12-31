@@ -392,7 +392,7 @@
     };
   }
   window.canAcceptPeerCall = function (peerId) {
-    if (!isHost) return true;
+    if (!isHost && peerId === 'pli-' + roomCode) return true;
     if ([...roomMembers.values()].some(m => m.peerId === peerId && m.id !== localMemberId)) return true;
     // Course approbation/appel : l'invité approuvé appelle avant que
     // l'enregistrement soit visible partout.

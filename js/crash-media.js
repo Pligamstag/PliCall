@@ -55,10 +55,15 @@
     return (typeof realVideoTrack === 'function') ? realVideoTrack() : null;
   }
   function outputVideoTrack() {
-    if (typeof adaptiveVideoTrack !== 'undefined' && adaptiveVideoTrack)
+    const inStream = t => t && localStream && localStream.getTracks().includes(t);
+    if (typeof processedVideoTrack !== 'undefined' && inStream(processedVideoTrack))
+      return processedVideoTrack;
+    if (typeof adaptiveVideoTrack !== 'undefined' && inStream(adaptiveVideoTrack))
       return adaptiveVideoTrack;
     if (typeof processedVideoTrack !== 'undefined' && processedVideoTrack)
       return processedVideoTrack;
+    if (typeof adaptiveVideoTrack !== 'undefined' && adaptiveVideoTrack)
+      return adaptiveVideoTrack;
     return (typeof realVideoTrack === 'function') ? realVideoTrack() : null;
   }
   function realMicTrack() {
@@ -73,13 +78,23 @@
     const t = inputVideoTrack();
     return live(t) && t.enabled && !t.muted;
   }
+  function screenOnMainSender() {
+    return !!(window.__pliShareUi && window.__pliShareUi.hasFallback &&
+      window.__pliShareUi.hasFallback());
+  }
   function sharingVideo() {
-    return (typeof isScreenSharing !== 'undefined' && isScreenSharing) ||
+    // Partage écran en second appel : la caméra reste sur le sender
+    // principal, on peut la basculer. Seul le repli ancien client
+    // ou la vidéo fichier occupent le sender caméra.
+    return screenOnMainSender() ||
       !!(window.__pliMoreMenu && window.__pliMoreMenu.isVideoSharing &&
          window.__pliMoreMenu.isVideoSharing());
   }
   function sharingAudio() {
-    return (typeof isScreenSharing !== 'undefined' && isScreenSharing) ||
+    const screenAudio = typeof isScreenSharing !== 'undefined' && isScreenSharing &&
+      typeof screenStream !== 'undefined' && screenStream &&
+      screenStream.getAudioTracks().length > 0;
+    return screenAudio ||
       !!(window.__pliHardening && window.__pliHardening.isAudioSharing &&
          window.__pliHardening.isAudioSharing()) ||
       !!(window.__pliMoreMenu && window.__pliMoreMenu.isVideoSharing &&
@@ -167,6 +182,12 @@
   /* ---------- Couper = arrêter vraiment la piste ---------- */
   async function stopMicTrack() {
     if (!localStream) return;
+    const mic0 = realMicTrack();
+    if (mic0) mic0.enabled = false;
+    if (!sharingAudio()) {
+      const ph0 = ensurePlaceholder('audio');
+      if (ph0) await replaceSenders('audio', ph0);
+    }
     const tracks = localStream.getAudioTracks()
       .filter(t => !t._pliPlaceholder);
     for (const t of tracks) {
@@ -181,6 +202,11 @@
   async function stopCamTrack() {
     if (!localStream) return;
     const input = inputVideoTrack();
+    if (input) input.enabled = false;
+    if (!sharingVideo()) {
+      const ph0 = ensurePlaceholder('video');
+      if (ph0) await replaceSenders('video', ph0);
+    }
     // Arrêter les traitements d'abord, mais leur restauration de
     // la piste d'entrée ne doit jamais rallumer la caméra.
     try {
@@ -304,6 +330,14 @@
               ' You stay in the call; try again with the Camera button.'));
       } finally { camBusyLocal = false; }
       if (!actualCam()) camWanted = false;
+      if (actualCam() && typeof setBackgroundEffect === 'function') {
+        let mode = null;
+        try { mode = localStorage.getItem('pliVideoPreview'); } catch (_) {}
+        if (mode && mode !== 'none' &&
+            !(typeof processedVideoTrack !== 'undefined' && processedVideoTrack)) {
+          try { await setBackgroundEffect(mode); } catch (_) {}
+        }
+      }
       syncUI();
     };
   }
@@ -361,6 +395,19 @@
     const _changeDevice = changeDevice;
     changeDevice = async function (kind, id) {
       const wanted = kind === 'audioinput' ? micWanted : camWanted;
+      if (wanted === false) {
+        try {
+          localStorage.setItem(kind === 'audioinput' ? 'pliMicId' : 'pliCamId', id);
+        } catch (_) {}
+        if (typeof toast === 'function')
+          toast(kind === 'audioinput'
+            ? L('Micro choisi, il reste coupé. Cliquez sur Micro pour l’activer.',
+                'Microphone selected, it stays off. Click Microphone to turn it on.')
+            : L('Caméra choisie, elle reste coupée. Cliquez sur Caméra pour l’activer.',
+                'Camera selected, it stays off. Click Camera to turn it on.'));
+        syncUI();
+        return;
+      }
       const r = await _changeDevice.apply(this, arguments);
       if (kind === 'audioinput') {
         if (wanted === false) {
@@ -645,7 +692,7 @@
     watchTrack(camIn, 'video');
 
     // Piste terminée : état coupé propre, pas d'interface menteuse.
-    if (camIn && camIn.readyState === 'ended' && camWanted) {
+    if (camIn && camIn.readyState === 'ended' && camWanted && !camBusyLocal) {
       camWanted = false;
       await stopCamTrack();
       const now = Date.now();
@@ -656,7 +703,7 @@
                   'Camera disconnected: camera off, you stay in the call. Plug it back in and click Camera.'));
       }
     }
-    if (mic && mic.readyState === 'ended' && micWanted) {
+    if (mic && mic.readyState === 'ended' && micWanted && !micBusy) {
       // Laisser la réacquisition casque/micro (résilience) agir,
       // puis seulement déclarer coupé si rien n'est revenu.
       setTimeout(async () => {
@@ -679,8 +726,8 @@
       await stopCamTrack();
     }
     // Coupé mais piste encore live (ancien chemin, partage…) :
-    if (micWanted === false && live(realMicTrack())) await stopMicTrack();
-    if (camWanted === false && live(inputVideoTrack())) await stopCamTrack();
+    if (micWanted === false && live(realMicTrack()) && !micBusy) await stopMicTrack();
+    if (camWanted === false && live(inputVideoTrack()) && !camBusyLocal) await stopCamTrack();
 
     // Senders alignés sur l'état réel (hors partages).
     if (!sharingAudio()) {

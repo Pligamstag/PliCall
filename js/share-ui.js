@@ -31,6 +31,7 @@
      1. PARTAGE EN SECOND APPEL MÉDIA (caméra conservée)
      ---------------------------------------------------------- */
   const screenCallsOut = new Map(); // peerId -> {call, answered, timer, fallback}
+  const screenFallbacks = new Map(); // peerId -> {sender, original} (survit à close)
   const screenCallsIn = new Map();  // peerId -> {call, tile}
 
   function mediaPeerIds() {
@@ -84,6 +85,7 @@
       .find(x => x.track && x.track.kind === 'video');
     if (!sender || !vt) return;
     rec.fallback = { sender, original: sender.track };
+    screenFallbacks.set(pid, rec.fallback);
     sender.replaceTrack(vt).catch(() => {});
   }
   function sendScreenTo(pid) {
@@ -91,10 +93,12 @@
     if (typeof isScreenSharing === 'undefined' || !isScreenSharing) return false;
     if (typeof screenStream === 'undefined' || !screenStream) return false;
     if (typeof peer === 'undefined' || !peer || peer.destroyed || !peer.call) return false;
-    if (screenCallsOut.has(pid)) return true;
+    const existing = screenCallsOut.get(pid);
+    if (existing && existing.stream === screenStream) return true;
+    if (existing) { try { existing.call.close(); } catch (_) {} screenCallsOut.delete(pid); }
     let call = null;
     try {
-      call = peer.call(pid, screenStream, {
+      call = peer.call(pid, new MediaStream(screenStream.getVideoTracks()), {
         metadata: {
           pliScreen: true,
           member: typeof localMemberId !== 'undefined' ? localMemberId : '',
@@ -103,23 +107,55 @@
       });
     } catch (_) { call = null; }
     if (!call) return false;
-    const rec = { call, answered: false, timer: 0, fallback: null };
+    const rec = { call, answered: false, timer: 0, fallback: null, stream: screenStream, retries: 0 };
     screenCallsOut.set(pid, rec);
-    call.on('stream', () => {
+    const markAnswered = () => {
+      if (rec.answered) return;
       rec.answered = true;
       clearTimeout(rec.timer);
       capScreenSender(call);
-    });
+    };
+    call.on('stream', markAnswered);
+    // Le récepteur répond sans piste : PeerJS n'émet alors pas
+    // 'stream' chez l'émetteur. L'accusé réel = ICE connecté.
+    try {
+      const pc = call.peerConnection;
+      if (pc && pc.addEventListener) {
+        const onIce = () => {
+          if (['connected','completed'].includes(pc.iceConnectionState) ||
+              pc.connectionState === 'connected') markAnswered();
+          if (pc.iceConnectionState === 'failed' && !rec.answered) {
+            clearTimeout(rec.timer);
+            try { call.close(); } catch (_) {}
+            fallbackReplace(pid, rec);
+          }
+        };
+        pc.addEventListener('iceconnectionstatechange', onIce);
+        pc.addEventListener('connectionstatechange', onIce);
+        onIce();
+      }
+    } catch (_) {}
     const cleanup = () => {
       clearTimeout(rec.timer);
       if (screenCallsOut.get(pid) === rec) screenCallsOut.delete(pid);
+      // Partage toujours en cours et membre toujours là : réessayer
+      // (sans boucle : 3 essais espacés), sinon fallback caméra.
+      if (!rec.answered && !rec.fallback &&
+          typeof isScreenSharing !== 'undefined' && isScreenSharing &&
+          typeof screenStream !== 'undefined' && screenStream &&
+          rec.retries < 3 && memberForPeer(pid)) {
+        rec.retries++;
+        setTimeout(() => { if (isScreenSharing && screenStream) sendScreenTo(pid); },
+          1200 * rec.retries);
+      }
     };
     call.on('close', cleanup);
     call.on('error', cleanup);
     rec.timer = setTimeout(() => {
       if (!rec.answered && screenCallsOut.get(pid) === rec) {
-        try { call.close(); } catch (_) {}
         fallbackReplace(pid, rec);
+        try { call.close(); } catch (_) {}
+        if (rec.fallback) screenCallsOut.set(pid, rec);
       }
     }, 9000);
     capScreenSender(call);
@@ -131,17 +167,22 @@
     return sent;
   }
   async function closeScreenCalls() {
-    const camTrack = (typeof localStream !== 'undefined' && localStream)
-      ? (localStream.getVideoTracks()[0] || null) : null;
-    for (const rec of [...screenCallsOut.values()]) {
-      clearTimeout(rec.timer);
-      if (rec.fallback && rec.fallback.sender) {
-        try { await rec.fallback.sender.replaceTrack(camTrack); } catch (_) {}
+    const recs = [...screenCallsOut.values()];
+    const fallbacks = [...screenFallbacks.values()];
+    screenCallsOut.clear(); screenFallbacks.clear();
+    for (const rec of recs) clearTimeout(rec.timer);
+    for (const fb of fallbacks) {
+      if (fb && fb.sender) {
+        const orig = fb.original && fb.original.readyState === 'live' ? fb.original : null;
+        try {
+          await Promise.race([fb.sender.replaceTrack(orig),
+            new Promise(r => setTimeout(r, 1500))]);
+        } catch (_) {}
       }
-      try { rec.call.close(); } catch (_) {}
     }
-    screenCallsOut.clear();
+    for (const rec of recs) { try { rec.call.close(); } catch (_) {} }
   }
+  function hasFallback() { return screenFallbacks.size > 0; }
 
   function memberForPeer(pid) {
     try {
@@ -177,13 +218,29 @@
     const rec = { call, tile };
     screenCallsIn.set(pid, rec);
     call.on('stream', (s) => {
+      rec.gotStream = true; clearTimeout(rec.timer);
       const v = tile.querySelector('video');
-      if (v) { try { v.srcObject = s; } catch (_) {} v.muted = true; v.play().catch(() => {}); }
+      if (v) { try { v.srcObject = s; } catch (_) {} v.muted = true; Promise.resolve(v.play()).catch(() => {}); }
       if (window.__pliTileLayout) window.__pliTileLayout.sync();
     });
+    rec.timer = setTimeout(() => {
+      if (screenCallsIn.get(pid) === rec && !rec.gotStream) {
+        try { call.close(); } catch (_) {}
+        screenCallsIn.delete(pid);
+        if (tile.isConnected) tile.remove();
+        if (window.unpinTile) window.unpinTile(pid + '__screen');
+        if (window.__pliTileLayout) window.__pliTileLayout.sync();
+      }
+    }, 12000);
     const gone = () => {
-      if (screenCallsIn.get(pid) === rec) screenCallsIn.delete(pid);
-      removeScreenTile(pid);
+      clearTimeout(rec.timer);
+      if (screenCallsIn.get(pid) !== rec) return;
+      screenCallsIn.delete(pid);
+      const v = tile.querySelector('video');
+      if (v) { try { v.pause(); v.srcObject = null; } catch (_) {} }
+      if (tile.isConnected) tile.remove();
+      if (window.unpinTile) window.unpinTile(pid + '__screen');
+      if (window.__pliTileLayout) window.__pliTileLayout.sync();
     };
     call.on('close', gone);
     call.on('error', gone);
@@ -294,7 +351,7 @@
   function clampFloat(tile) {
     const r = tile.getBoundingClientRect();
     const left = Math.max(4, Math.min(r.left, innerWidth - Math.min(r.width, innerWidth - 8) - 4));
-    const top = Math.max(4, Math.min(r.top, innerHeight - 56));
+    const top = Math.max(4, Math.min(r.top, innerHeight - Math.min(r.height, innerHeight - 8) - 4));
     tile.style.left = left + 'px';
     tile.style.top = top + 'px';
   }
@@ -304,7 +361,8 @@
     if (on) {
       const r = tile.getBoundingClientRect();
       tile.classList.add('tile-floating');
-      tile.style.width = Math.min(340, Math.max(200, r.width)) + 'px';
+      tile.style.setProperty('--float-w', Math.min(340, Math.max(200, r.width)) + 'px');
+      tile.style.width = '';
       tile.style.height = '';
       tile.style.left = Math.max(4, Math.min(r.left, innerWidth - 220)) + 'px';
       tile.style.top = Math.max(4, Math.min(r.top, innerHeight - 160)) + 'px';
@@ -314,6 +372,7 @@
       tile.classList.remove('tile-floating', 'moved', 'dragging');
       tile.style.left = tile.style.top = tile.style.width =
         tile.style.height = tile.style.zIndex = '';
+      tile.style.removeProperty('--float-w');
       tile.style.right = tile.style.bottom = '';
     }
     const btn = tile.querySelector(':scope > .tile-pop-btn');
@@ -358,7 +417,7 @@
             tile.style.left = Math.max(4, Math.min(ev.clientX - dx,
               innerWidth - Math.min(tile.offsetWidth, innerWidth - 8) - 4)) + 'px';
             tile.style.top = Math.max(4, Math.min(ev.clientY - dy,
-              innerHeight - 56)) + 'px';
+              innerHeight - Math.min(tile.offsetHeight, innerHeight - 8) - 4)) + 'px';
           };
           const up = () => {
             tile.classList.remove('dragging');
@@ -382,11 +441,12 @@
     const out = [];
     const self = $('selfTile');
     if (self) out.push({ key: 'self', pinId: 'self', tile: self });
-    const remote = document.querySelector('#stage > .remote-mesh-tile');
-    if (remote) out.push({ key: 'remote', pinId: remote.dataset.peer, tile: remote });
-    const share = document.querySelector('#stage > .remote-screen-tile') ||
-      $('selfScreenTile');
-    if (share) out.push({ key: 'share', pinId: pinIdOf(share), tile: share });
+    document.querySelectorAll('#stage > .remote-mesh-tile').forEach(t =>
+      out.push({ key: 'remote:' + t.dataset.peer, pinId: t.dataset.peer, tile: t }));
+    document.querySelectorAll('#stage > .remote-screen-tile').forEach(t =>
+      out.push({ key: 'share:' + pinIdOf(t), pinId: pinIdOf(t), tile: t }));
+    const selfShare = $('selfScreenTile');
+    if (selfShare) out.push({ key: 'share:__screen', pinId: '__screen', tile: selfShare });
     return out.filter(t => {
       const v = t.tile.querySelector('video');
       return v && v.srcObject;
@@ -394,6 +454,7 @@
   }
   function buildPopupDoc(win, target) {
     const doc = win.document;
+    try { doc.body.replaceChildren(); } catch (_) { doc.body.innerHTML = ''; }
     doc.title = 'Pli Call';
     doc.body.style.cssText = 'margin:0;background:#0e0f1a;color:#fff;' +
       'font:600 13px system-ui;display:flex;flex-direction:column;height:100vh';
@@ -416,6 +477,7 @@
     const video = doc.createElement('video');
     video.autoplay = true; video.muted = true; video.playsInline = true;
     video.style.cssText = 'flex:1;min-height:0;width:100%;object-fit:contain;background:#000';
+    if (target.key === 'self') video.style.transform = 'scaleX(-1)';
     doc.body.append(bar, video);
     return { video, label, pinBtn };
   }
@@ -459,13 +521,19 @@
       const tile = tileByPinId(rec.pinId);
       const src = tile && tile.querySelector('video');
       if (!tile || !src || !src.srcObject) {
-        try { rec.win.close(); } catch (_) {}
-        popups.delete(key);
+        // Transitoire (changement de caméra) : grâce avant fermeture.
+        rec.missingSince = rec.missingSince || Date.now();
+        if (Date.now() - rec.missingSince > 4000) {
+          try { rec.win.close(); } catch (_) {}
+          popups.delete(key);
+        }
         continue;
       }
+      rec.missingSince = 0;
+      if (rec.video.paused) Promise.resolve(rec.video.play()).catch(() => {});
       if (rec.video.srcObject !== src.srcObject) {
         try { rec.video.srcObject = src.srcObject; } catch (_) {}
-        rec.video.play().catch(() => {});
+        Promise.resolve(rec.video.play()).catch(() => {});
       }
       const lbl = tile.querySelector('.label');
       rec.label.textContent = lbl ? lbl.textContent : 'Pli Call';
@@ -493,7 +561,9 @@
       '#stage > .remote-mesh-tile.tile-pinned-main video');
     const remote = document.querySelector('#stage > .remote-mesh-tile video');
     const self = $('local');
-    return [pinnedShare, share, pinnedRemote, remote, self]
+    const pinnedAny = document.querySelector(
+      '#stage > .tile.tile-pinned-main video');
+    return [pinnedAny, pinnedRemote, pinnedShare, remote, share, self]
       .find(v => v && v.srcObject && v.readyState >= 2) || null;
   }
   async function enterAutoPip() {
@@ -514,6 +584,7 @@
       return false;
     }
   }
+  document.addEventListener('leavepictureinpicture', () => { autoPipOpened = false; }, true);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) enterAutoPip();
     else if (autoPipOpened && document.pictureInPictureElement) {
@@ -573,7 +644,15 @@
       for (const rec of [...screenCallsIn.values()]) {
         try { rec.call.close(); } catch (_) {}
       }
+      for (const rec of screenCallsIn.values()) clearTimeout(rec.timer);
       screenCallsIn.clear();
+      document.querySelectorAll('#stage > .remote-screen-tile').forEach(t => {
+        const v = t.querySelector('video');
+        if (v) { try { v.pause(); v.srcObject = null; } catch (_) {} }
+        t.remove();
+      });
+      if (window.__pliTileLayout && window.__pliTileLayout.reset)
+        window.__pliTileLayout.reset();
       document.querySelectorAll('#stage > .tile-floating')
         .forEach(t => toggleFloating(t, false));
       setUiHidden(false);
@@ -617,7 +696,7 @@
 
   window.__pliShareUi = {
     sendScreenTo, sendScreenToAll, closeScreenCalls, handleScreenCall,
-    openExternalPopups, toggleFloating, setUiHidden, enterAutoPip,
+    openExternalPopups, toggleFloating, setUiHidden, enterAutoPip, hasFallback,
     state: () => ({
       uiHidden,
       screenOut: [...screenCallsOut.keys()],
