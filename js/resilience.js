@@ -978,13 +978,20 @@
      3. CONNEXION DE LA PERSONNE D'EN FACE
      ========================================================== */
   const prevConnStats = new WeakMap();
-  function classify(ice, loss, rtt, jitter) {
+  function classify(ice, loss, rtt, jitter, delayMs, frozen) {
     if (ice === 'disconnected' || ice === 'failed' || ice === 'closed')
       return ['reconnecting', L('Reconnexion', 'Reconnecting'), '▂'];
     if (ice === 'checking' || ice === 'new')
       return ['checking', L('Connexion…', 'Connecting…'), '▂▄'];
+    if (frozen)
+      return ['reconnecting', L('Reconnexion', 'Reconnecting'), '▂'];
+    // Retard réel mesuré : le badge ne dit plus « Bonne » pendant que
+    // l'image a plusieurs secondes de retard.
+    if (delayMs != null && delayMs > 900)
+      return ['weak', L('Retard ', 'Lag ') +
+        (delayMs / 1000).toFixed(1).replace('.', ',') + ' s', '▂'];
     if ((loss != null && loss > 0.08) || (rtt != null && rtt > 600) ||
-        (jitter != null && jitter > 0.08))
+        (jitter != null && jitter > 0.08) || (delayMs != null && delayMs > 500))
       return ['weak', L('Faible', 'Weak'), '▂'];
     if ((loss != null && loss > 0.03) || (rtt != null && rtt > 300) ||
         (jitter != null && jitter > 0.04))
@@ -1008,11 +1015,12 @@
       if (!tile) continue;
       const pc = call.peerConnection;
       let loss = null, rtt = null, jitter = null, kbps = null;
+      let delayMs = null, dropped = 0, freezes = 0, frozen = false;
       if (pc && pc.getStats) {
         try {
           const report = await pc.getStats();
           const prev = prevConnStats.get(pc) || {};
-          const cur = { ts: now(), bytes: 0, lost: 0, recv: 0 };
+          const cur = { ts: now(), bytes: 0, lost: 0, recv: 0, kinds: {} };
           report.forEach(s => {
             const kind = s.kind || s.mediaType;
             if (s.type === 'inbound-rtp' && kind) {
@@ -1021,6 +1029,37 @@
               cur.recv += s.packetsReceived || 0;
               if (typeof s.jitter === 'number')
                 jitter = Math.max(jitter || 0, s.jitter);
+              const pk = (prev.kinds || {})[kind] || {};
+              const ck = { jbDelay: s.jitterBufferDelay,
+                jbCount: s.jitterBufferEmittedCount,
+                dropped: s.framesDropped || 0,
+                freezeCount: s.freezeCount || 0,
+                decoded: s.framesDecoded || 0 };
+              if (pk.jbCount != null && ck.jbCount > pk.jbCount &&
+                  typeof ck.jbDelay === 'number' && typeof pk.jbDelay === 'number') {
+                const avg = (ck.jbDelay - pk.jbDelay) /
+                  (ck.jbCount - pk.jbCount) * 1000;
+                if (avg >= 0 && avg < 30000)
+                  delayMs = Math.max(delayMs || 0, avg);
+              }
+              if (pk.dropped != null)
+                dropped += Math.max(0, ck.dropped - pk.dropped);
+              if (pk.freezeCount != null)
+                freezes += Math.max(0, ck.freezeCount - pk.freezeCount);
+              if (kind === 'video') {
+                let muted = false;
+                try {
+                  const vr = pc.getReceivers().find(r =>
+                    r.track && r.track.kind === 'video');
+                  muted = !!(vr && vr.track && vr.track.muted);
+                } catch (_) {}
+                const streak = (!muted && pk.decoded != null &&
+                  pk.decoded > 0 && ck.decoded === pk.decoded)
+                  ? (prev.frozenStreak || 0) + 1 : 0;
+                cur.frozenStreak = streak;
+                frozen = streak >= 1;   // tick de 2 s : 1 tick = ~2 s de gel
+              }
+              cur.kinds[kind] = ck;
             } else if (s.type === 'candidate-pair' &&
                        (s.state === 'succeeded' || s.nominated) &&
                        s.currentRoundTripTime != null) {
@@ -1038,7 +1077,7 @@
         } catch (_) {}
       }
       const ice = pc ? pc.iceConnectionState : null;
-      const [cls, label, bars] = classify(ice, loss, rtt, jitter);
+      const [cls, label, bars] = classify(ice, loss, rtt, jitter, delayMs, frozen);
       let badge = tile.querySelector('.remote-conn');
       if (!badge) {
         badge = document.createElement('span');
@@ -1057,7 +1096,11 @@
         (rtt != null ? ' · ping ' + rtt + ' ms' : '') +
         (loss != null ? ' · ' + L('perte ', 'loss ') +
           Math.round(loss * 100) + ' %' : '') +
-        (kbps != null ? ' · ' + L('reçu ', 'received ') + kbps + ' kb/s' : '');
+        (kbps != null ? ' · ' + L('reçu ', 'received ') + kbps + ' kb/s' : '') +
+        (delayMs != null ? ' · ' + L('retard vidéo ', 'video lag ') +
+          Math.round(delayMs) + ' ms' : '') +
+        (dropped ? ' · ' + dropped + L(' images perdues', ' dropped frames') : '') +
+        (freezes ? ' · ' + L('gel détecté', 'freeze detected') : '');
       badge.setAttribute('aria-label', badge.title);
     }
   }

@@ -164,6 +164,20 @@
             (s.framesPerSecond ? ' · ' + Math.round(s.framesPerSecond) + ' img/s' : '');
           if (s.packetsLost != null) line += L(' · paquets perdus ', ' · packets lost ') + s.packetsLost;
           if (s.jitter != null) line += ' · jitter ' + Math.round(s.jitter * 1000) + ' ms';
+          // Retard réel du tampon (delta sur la période) + gels/pertes.
+          const jbKey = 'jb-' + kind, jbcKey = 'jbc-' + kind;
+          const prevJb = prev[jbKey], prevJbc = prev[jbcKey];
+          cur[jbKey] = s.jitterBufferDelay; cur[jbcKey] = s.jitterBufferEmittedCount;
+          if (prevJbc != null && s.jitterBufferEmittedCount > prevJbc &&
+              typeof s.jitterBufferDelay === 'number' && typeof prevJb === 'number')
+            line += L(' · retard ', ' · lag ') + Math.round(
+              (s.jitterBufferDelay - prevJb) /
+              (s.jitterBufferEmittedCount - prevJbc) * 1000) + ' ms';
+          if (kind === 'video') {
+            if (s.framesDropped != null) line += L(' · images perdues ', ' · dropped frames ') + s.framesDropped;
+            if (s.freezeCount) line += L(' · gels ', ' · freezes ') + s.freezeCount +
+              (s.totalFreezesDuration ? ' (' + s.totalFreezesDuration.toFixed(1) + ' s)' : '');
+          }
           if (codecs[s.codecId]) line += ' · ' + codecs[s.codecId];
           lines.push(line);
         } else if (s.type === 'outbound-rtp' && kind) {

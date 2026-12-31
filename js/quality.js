@@ -58,7 +58,9 @@ const qc = {
   up: 6,                    // secondes de stabilité exigées avant de monter (double si la montée échoue)
   good: 0, bad: 0, hold: 0, lastUp: 0, lastChange: 0,
   loss: null, rtt: null, aob: null, kbps: null,
-  live: false, pc: null, applied: '', prev: {}, jb: null, busy: false
+  live: false, pc: null, applied: '', prev: {}, jb: null, busy: false,
+  delayMs: null, avSkewMs: null, dropped: 0, freezes: 0, frozen: false,
+  frozenStreak: 0, catchUpUntil: 0, lastCatchUp: 0, lastKeyframeReq: 0
 };
 let remoteAudioOnly = false;
 
@@ -92,7 +94,8 @@ setQuality = function () {};                       // l'ancien choix manuel est 
 // Mesures : pertes, ping, bande passante estimée, limite de l'encodeur
 async function qcSample(pc) {
   const rep = await pc.getStats();
-  const m = { loss: null, rtt: null, aob: null, limit: 'none', kbps: null };
+  const m = { loss: null, rtt: null, aob: null, limit: 'none', kbps: null,
+    delayMs: null, avSkewMs: null, dropped: 0, freezes: 0, frozen: false };
   rep.forEach(s => {
     const kind = s.kind || s.mediaType;
     if (s.type === 'outbound-rtp' && kind === 'video') {
@@ -102,6 +105,44 @@ async function qcSample(pc) {
       if (prev.ts && s.timestamp > prev.ts && s.bytesSent >= prev.bytes)
         m.kbps = (s.bytesSent - prev.bytes) * 8 / (s.timestamp - prev.ts);
       qc.prevByPc.set(pc, { bytes: s.bytesSent, ts: s.timestamp });
+    } else if (s.type === 'inbound-rtp' && kind) {
+      // Retard REEL de lecture : délai moyen du tampon sur la dernière
+      // seconde (delta jitterBufferDelay / delta échantillons émis).
+      // C'est lui qui dit si l'image a plusieurs secondes de retard,
+      // pas le ping. Images perdues/gelées en delta aussi.
+      if (!qc.prevInbound) qc.prevInbound = new WeakMap();
+      const bag = qc.prevInbound.get(pc) || {};
+      const prev = bag[kind] || {};
+      const cur = { jbDelay: s.jitterBufferDelay, jbCount: s.jitterBufferEmittedCount,
+        dropped: s.framesDropped || 0, freezeCount: s.freezeCount || 0,
+        freezeDur: s.totalFreezesDuration || 0, decoded: s.framesDecoded || 0,
+        bytes: s.bytesReceived || 0 };
+      if (prev.jbCount != null && cur.jbCount > prev.jbCount &&
+          typeof cur.jbDelay === 'number' && typeof prev.jbDelay === 'number') {
+        const avg = (cur.jbDelay - prev.jbDelay) / (cur.jbCount - prev.jbCount) * 1000;
+        if (avg >= 0 && avg < 30000) {
+          bag[kind + 'Delay'] = avg;
+          m.delayMs = Math.max(m.delayMs || 0, avg);
+        }
+      }
+      if (prev.dropped != null) m.dropped += Math.max(0, cur.dropped - prev.dropped);
+      if (prev.freezeCount != null) m.freezes += Math.max(0, cur.freezeCount - prev.freezeCount);
+      if (kind === 'video') {
+        // Image figée : plus aucune image décodée alors que la piste
+        // distante n'est pas mutée (caméra coupée = muted, pas un gel).
+        let muted = false;
+        try {
+          const vr = pc.getReceivers().find(r => r.track && r.track.kind === 'video');
+          muted = !!(vr && vr.track && vr.track.muted);
+        } catch (_) {}
+        m.frozen = !muted && prev.decoded != null && prev.decoded > 0 &&
+          cur.decoded === prev.decoded;
+        m.decodedDelta = prev.decoded == null ? null : cur.decoded - prev.decoded;
+      }
+      bag[kind] = cur;
+      qc.prevInbound.set(pc, bag);
+      if (bag.videoDelay != null && bag.audioDelay != null)
+        m.avSkewMs = Math.abs(bag.videoDelay - bag.audioDelay);
     } else if (s.type === 'remote-inbound-rtp' && !(kind === 'video' && qc.level === 0)) {
       if (typeof s.fractionLost === 'number') m.loss = Math.max(m.loss || 0, s.fractionLost);
       if (typeof s.roundTripTime === 'number') m.rtt = Math.max(m.rtt || 0, s.roundTripTime);
@@ -121,17 +162,21 @@ function qcDecide(m) {
   // donc la part du budget total revenant à chaque connexion.
   const need = ((L.kbps + L.abps / 1000) / qcConnectionCount() + 25) * 1000;
   const aob = qc.level > 0 ? m.aob : null;
-  const severe = loss > 0.18 || rtt > 1.5 || (aob && aob < need * 0.5);
-  const bad = severe || loss > 0.06 || rtt > 0.7 || m.limit === 'cpu' ||
+  const delay = m.delayMs != null ? m.delayMs : (qc.delayMs || 0);
+  const severe = loss > 0.18 || rtt > 1.5 || delay > 1400 || (aob && aob < need * 0.5);
+  const bad = severe || loss > 0.06 || rtt > 0.7 || delay > 650 || m.frozen || m.limit === 'cpu' ||
     (m.limit === 'bandwidth' && loss > 0.02) || (aob && aob < need * 0.85);
   const measured = m.loss != null || m.rtt != null || m.aob != null;
-  const good = measured && !bad && loss < 0.02 && rtt < 0.35 && (qc.level > 0 || !m.aob || m.aob > 100000);
-  if (Date.now() < qc.hold) return;                // laisse le temps aux mesures de refléter le changement
+  const good = measured && !bad && loss < 0.02 && rtt < 0.35 && delay < 350 && (qc.level > 0 || !m.aob || m.aob > 100000);
+  // Retard énorme : on n'attend pas la fin du gel de décision, la file
+  // d'envoi continue de gonfler pendant qu'on attend.
+  if (Date.now() < qc.hold && delay <= 1800) return;
   qc.bad = bad ? qc.bad + 1 : 0;
   if (good) qc.good++; else if (bad) qc.good = 0;
 
   let to = qc.level;
-  if (severe) to -= 2;
+  if (delay > 2200) to -= 3;                       // saut au direct : on vide la file
+  else if (severe) to -= 2;
   else if (qc.bad >= (qc.level === 1 ? 4 : 2)) to -= 1;
   else if (qc.good >= (qc.level === 0 ? Math.max(qc.up * 1.5, 12) : qc.up)) to += 1;
   // Une caméra activée explicitement reste envoyée au minimum en 120p ; audio seul
@@ -152,7 +197,7 @@ function qcDecide(m) {
   if (to < qc.level) {
     qc.up = now - qc.lastUp < 25000 ? Math.min(64, qc.up * 2) : Math.max(qc.up, 12);
     qcSet(to, why);
-    qc.hold = now + (severe ? 2500 : 4000);
+    qc.hold = now + (delay > 1400 ? 1200 : severe ? 2500 : 4000);
   } else {
     qc.lastUp = now;
     qcSet(to, 'réseau stable');
@@ -169,6 +214,9 @@ function qcSet(to, why) {
 async function qcTweak(sender, fn) {
   try {
     const p = sender.getParameters();
+    // Fluidité d'abord : l'encodeur baisse la résolution plutôt que
+    // d'empiler des images en file (file = décalage qui s'accumule).
+    try { p.degradationPreference = 'maintain-framerate'; } catch (_) {}
     if (!p.encodings || !p.encodings.length) p.encodings = [{}];
     p.encodings.forEach(fn);
     await sender.setParameters(p);
@@ -243,12 +291,64 @@ async function qcApply(pc) {
   });
 }
 
-// Réseau instable : on grossit un peu le tampon de réception pour lisser le son
+// Tampon de réception BORNÉ, jamais remis à null : l'ancien code montait
+// à 250 ms pendant le bug puis remettait la cible à null, le navigateur
+// gardait le tampon gonflé et la vidéo restait en retard des secondes.
+// Normal : cible basse (direct). Bug : montée limitée et temporaire.
+// Retard mesuré élevé ou image figée : cible forcée à ~0 quelques
+// secondes (saut au direct, on jette le retard au lieu de le jouer),
+// plus demande d'image clé fraîche à l'émetteur.
+function qcRequestKeyframe() {
+  const now = Date.now();
+  if (now - qc.lastKeyframeReq < 4000) return;
+  qc.lastKeyframeReq = now;
+  try {
+    const conns = (typeof allConnections === 'function') ? allConnections()
+      : (dataConn && dataConn.open ? [dataConn] : []);
+    conns.forEach(c => { try { c.send({ type: 'pli-request' }); } catch (_) {} });
+  } catch (_) {}
+}
 function qcJitter(pc) {
-  const loss = qc.loss || 0, rtt = qc.rtt || 0;
-  const ms = (loss > 0.04 || rtt > 0.5) ? 250 : loss > 0.015 ? 120 : null;
-  pc.getReceivers().forEach(r => { try { if ('jitterBufferTarget' in r) r.jitterBufferTarget = ms; } catch (e) {} });
-  qc.jb = ms;
+  const loss = qc.loss || 0, rtt = qc.rtt || 0, delay = qc.delayMs || 0;
+  const now = Date.now();
+  if ((delay > 900 || qc.frozen) && now - qc.lastCatchUp > 4000) {
+    qc.lastCatchUp = now;
+    qc.catchUpUntil = now + 3000;                  // 3 s de vidage forcé
+    qcRequestKeyframe();
+    dbg('Retard vidéo ' + Math.round(delay) + ' ms : saut au direct');
+  }
+  const catchingUp = now < qc.catchUpUntil;
+  const unstable = loss > 0.04 || rtt > 0.5;
+  pc.getReceivers().forEach(r => {
+    const kind = r.track && r.track.kind;
+    const ms = catchingUp ? 0
+      : unstable ? (kind === 'audio' ? 120 : 150)
+      : loss > 0.015 ? 80
+      : (kind === 'audio' ? 30 : 50);
+    try { if ('jitterBufferTarget' in r) r.jitterBufferTarget = ms; } catch (e) {}
+    try { if ('playoutDelayHint' in r) r.playoutDelayHint = ms / 1000; } catch (e) {}
+    qc.jb = ms;
+  });
+}
+// Image clé fraîche côté émetteur (demande 'pli-request' du receveur en
+// retard) : on éteint/rallume l'encodage vidéo 150 ms, l'encodeur repart
+// sur une image clé au lieu de références vieilles de plusieurs secondes.
+let qcLastKeyframeForce = 0;
+function qcForceKeyframe() {
+  const now = Date.now();
+  if (now - qcLastKeyframeForce < 3000) return;
+  qcLastKeyframeForce = now;
+  for (const pc of qcPeerConnections()) {
+    const vs = pc.getSenders().find(s => s.track && s.track.kind === 'video');
+    if (!vs || !vs.track.enabled) continue;
+    if (!qc.manual && qc.level === 0) continue;    // audio seul : rien à relancer
+    qcTweak(vs, e => { e.active = false; }).then(() => {
+      setTimeout(() => {
+        if (qc.appliedByPc) qc.appliedByPc.delete(pc);  // qcApply réapplique le niveau
+        qcTweak(vs, e => { e.active = true; });
+      }, 150);
+    });
+  }
 }
 
 // Boucle : une mesure par seconde, sur TOUTES les connexions (principal + mesh).
@@ -273,16 +373,25 @@ async function qcTick() {
     for (const pc of pcs) {
       try { samples.push(await qcSample(pc)); } catch (_) {}
     }
-    const agg = { loss: null, rtt: null, aob: null, limit: 'none', kbps: null };
+    const agg = { loss: null, rtt: null, aob: null, limit: 'none', kbps: null,
+      delayMs: null, avSkewMs: null, dropped: 0, freezes: 0, frozen: false };
     for (const m of samples) {
       if (m.loss != null) agg.loss = Math.max(agg.loss || 0, m.loss);
       if (m.rtt != null) agg.rtt = Math.max(agg.rtt || 0, m.rtt);
       if (m.aob != null) agg.aob = agg.aob == null ? m.aob : Math.min(agg.aob, m.aob);
       if (m.kbps != null) agg.kbps = (agg.kbps || 0) + m.kbps;
       if (m.limit && m.limit !== 'none') agg.limit = m.limit;
+      if (m.delayMs != null) agg.delayMs = Math.max(agg.delayMs || 0, m.delayMs);
+      if (m.avSkewMs != null) agg.avSkewMs = Math.max(agg.avSkewMs || 0, m.avSkewMs);
+      agg.dropped += m.dropped || 0; agg.freezes += m.freezes || 0;
+      if (m.frozen) agg.frozen = true;
     }
     const ew = (a, b) => b == null ? a : (a == null ? b : 0.55 * a + 0.45 * b);
     qc.loss = ew(qc.loss, agg.loss); qc.rtt = ew(qc.rtt, agg.rtt); qc.aob = agg.aob; qc.kbps = agg.kbps;
+    qc.delayMs = agg.delayMs; qc.avSkewMs = agg.avSkewMs;
+    qc.dropped = agg.dropped; qc.freezes = agg.freezes;
+    qc.frozenStreak = agg.frozen ? qc.frozenStreak + 1 : 0;
+    qc.frozen = qc.frozenStreak >= 2;              // 2 s sans image décodée = gel honnête
     if (!qc.live) { qc.live = true; sendVq(); }
     qcDecide(agg);
     for (const pc of pcs) { await qcApply(pc); qcJitter(pc); }
@@ -296,12 +405,19 @@ setInterval(qcTick, 1000);
 updateNetBadge = function () {
   const b = $('netBadge'); if (!b) return;
   const L = LADDER[qc.level];
-  b.className = 'net-badge ' + (!qc.live ? '' : qc.level >= 4 ? 'ok' : qc.level >= 2 ? 'warn' : 'bad');
+  const delayBad = qc.delayMs != null && qc.delayMs > 900;
+  const delayWarn = qc.delayMs != null && qc.delayMs > 450;
+  b.className = 'net-badge ' + (!qc.live ? '' : delayBad || qc.frozen ? 'bad' : delayWarn || qc.level < 4 ? (qc.level >= 2 && !delayBad ? 'warn' : 'bad') : 'ok');
   b.innerHTML = '<span class="dot"></span> ' +
-    (qc.live ? 'Ta connexion · ' + (qc.manual ? 'Manuel ' + qc.manualHeight + 'p' : 'Auto ' + L.name) + (qc.saver ? ' · éco' : '') + ' · ' + (qc.rtt == null ? '—' : Math.round(qc.rtt*1000)+' ms') : 'Ta connexion…');
+    (qc.live ? 'Ta connexion · ' + (qc.manual ? 'Manuel ' + qc.manualHeight + 'p' : 'Auto ' + L.name) + (qc.saver ? ' · éco' : '') + ' · ' + (qc.rtt == null ? '—' : Math.round(qc.rtt*1000)+' ms') +
+      (qc.frozen ? ' · image figée' : delayWarn ? ' · retard ' + (qc.delayMs/1000).toFixed(1).replace('.', ',') + ' s' : '') : 'Ta connexion…');
   b.title = qc.live
     ? 'Ta connexion — qualité vidéo que tu envoies. Perte ' + Math.round((qc.loss || 0) * 100) + ' % · ping ' + Math.round((qc.rtt || 0) * 1000) + ' ms' +
-      (qc.kbps != null ? ' · envoi ' + Math.round(qc.kbps) + ' kb/s' : '')
+      (qc.kbps != null ? ' · envoi ' + Math.round(qc.kbps) + ' kb/s' : '') +
+      (qc.delayMs != null ? ' · retard vidéo ' + Math.round(qc.delayMs) + ' ms' : '') +
+      (qc.avSkewMs != null && qc.avSkewMs > 120 ? ' · décalage audio/vidéo ' + Math.round(qc.avSkewMs) + ' ms' : '') +
+      (qc.dropped ? ' · ' + qc.dropped + ' images perdues/s' : '') +
+      (qc.freezes ? ' · gel détecté' : '')
     : '';
 };
 
@@ -327,6 +443,7 @@ const _handleData2 = handleData;
 handleData = function (d) {
   _handleData2(d);
   if (d.type === 'vq') showRemoteQuality(d);
+  if (d.type === 'pli-request') qcForceKeyframe();
   if (d.type === 'hello') sendVq();
 };
 
@@ -344,7 +461,9 @@ const _hangup2 = hangup;
 hangup = function () {
   _hangup2();
   Object.assign(qc, { level: Math.min(qc.level, 3), up: 6, good: 0, bad: 0, hold: 0, loss: null, rtt: null,
-    live: false, pc: null, applied: '', prev: {}, jb: null });
+    live: false, pc: null, applied: '', prev: {}, jb: null,
+    delayMs: null, avSkewMs: null, dropped: 0, freezes: 0, frozen: false,
+    frozenStreak: 0, catchUpUntil: 0 });
   remoteAudioOnly = false;
   $('remoteQuality').className = 'quality-tag';
   $('remote').style.visibility = '';
