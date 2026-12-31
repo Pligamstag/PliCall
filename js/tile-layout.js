@@ -5,8 +5,8 @@
 // 1. Cliquer/taper une tuile (distante ou locale) l'épingle en
 //    grande tuile principale, les autres passent en bande réduite.
 //    Reclic, bouton 📌 ou bouton « Retour à la grille » = grille
-//    équilibrée. Partage d'écran prioritaire : l'écran partagé
-//    prend la grande tuile automatiquement.
+//    équilibrée. Partage épinglé en grand à l'arrivée, toujours
+//    dé-épinglable, combinable avec la caméra de la personne.
 // 2. Taille de l'aperçu local : petit / moyen / grand, persistante,
 //    en appel à deux (coin), en grille et en bande.
 // 3. Disposition grille / grande tuile + bande mémorisée.
@@ -27,10 +27,9 @@
   let selfSizeName = SIZES.includes(pref.get('pliSelfTileSize'))
     ? pref.get('pliSelfTileSize') : 'medium';
   let layoutMode = pref.get('pliTileLayout') === 'spotlight' ? 'spotlight' : 'grid';
-  let pinnedId = null;          // 'self' | peerId | '__screen' (auto)
-  let manualPinId = null;       // épinglage choisi par l'utilisateur
-  let screenAuto = false;       // grande tuile imposée par un partage d'écran
-  let suppressedScreenKey = null;
+  let pinnedIds = new Set();    // épinglage libre : soi, personne(s), partage, combinés
+  let autoPinId = null;         // partage épinglé automatiquement à son arrivée (dé-épinglable)
+  let seenScreenKey = null;     // partage déjà vu : on ne ré-épingle pas après un dé-épinglage
   let downPos = null;
 
   const stage = () => $('stage');
@@ -103,39 +102,43 @@
   function pinTile(id, opts) {
     opts = opts || {};
     if (!id || !tileById(id)) return false;
-    if (tiles().length < 2 && id !== '__screen') {
+    if (tiles().length < 2) {
       if (!opts.silent && typeof toast === 'function')
         toast(L('Il faut au moins deux tuiles pour en épingler une en grand.',
                 'You need at least two tiles to pin one large.'));
       return false;
     }
-    manualPinId = id;
+    pinnedIds.add(id);
     setLayoutMode('spotlight');
     sync();
     return true;
   }
+  function unpinTile(id) {
+    if (!pinnedIds.has(id)) return false;
+    pinnedIds.delete(id);
+    if (autoPinId === id) autoPinId = null;
+    if (!pinnedIds.size) setLayoutMode('grid');
+    sync();
+    return true;
+  }
   function unpinToGrid(opts) {
-    opts = opts || {};
-    if (screenAuto && !opts.force) {
-      if (typeof toast === 'function')
-        toast(L('Partage d’écran prioritaire : il reste en grand jusqu’à la fin du partage.',
-                'Screen sharing takes priority: it stays large until sharing ends.'));
-      return false;
-    }
-    manualPinId = null;
+    // Toujours libre, même pendant un partage : Samy décide.
+    pinnedIds.clear();
+    autoPinId = null;
     setLayoutMode('grid');
     sync();
     return true;
   }
   function togglePin(id) {
-    if (screenAuto) { unpinToGrid(); return; }
-    if (manualPinId === id) unpinToGrid();
+    if (pinnedIds.has(id)) unpinTile(id);
     else pinTile(id);
   }
   window.pinTileLarge = pinTile;
   window.unpinTileToGrid = unpinToGrid;
+  window.unpinTile = unpinTile;
+  window.toggleTilePin = togglePin;
   window.toggleTileLayout = function () {
-    if (layoutMode === 'spotlight' && (manualPinId || screenAuto)) { unpinToGrid(); return; }
+    if (pinnedIds.size) { unpinToGrid(); return; }
     const firstRemote = tiles().find(t => tileId(t) !== 'self' && tileId(t) !== '__screen');
     if (firstRemote) pinTile(tileId(firstRemote));
     else if (typeof toast === 'function')
@@ -153,6 +156,9 @@
     for (const t of tiles()) {
       const id = tileId(t);
       if (!id || id === 'self' || id === '__screen') continue;
+      if (t.classList.contains('remote-screen-tile'))
+        return { id, key: id };
+      if (String(id).endsWith('__screen')) return { id, key: id };
       const v = t.querySelector('video');
       const track = v && v.srcObject && v.srcObject.getVideoTracks
         ? v.srcObject.getVideoTracks()[0] : null;
@@ -182,12 +188,12 @@
       t.tabIndex = 0;
       t.setAttribute('role', 'group');
     }
-    const pinned = pinnedId === id;
+    const pinned = pinnedIds.has(id);
     const btn = t.querySelector(':scope > .tile-pin-btn');
     if (btn) {
       btn.setAttribute('aria-pressed', String(pinned));
       btn.setAttribute('aria-label', pinned
-        ? L('Désépingler ', 'Unpin ') + tileName(t) + L(' et revenir à la grille', ' and return to grid')
+        ? L('Désépingler ', 'Unpin ') + tileName(t)
         : L('Épingler ', 'Pin ') + tileName(t) + L(' en grand', ' large'));
       btn.title = btn.getAttribute('aria-label');
       const txt = btn.querySelector('.tile-pin-txt');
@@ -195,8 +201,8 @@
       btn.classList.toggle('active', pinned);
     }
     t.setAttribute('aria-label', tileName(t) + (pinned
-      ? L(' — grande tuile épinglée. Entrée pour revenir à la grille.',
-          ' — pinned large tile. Press Enter to return to grid.')
+      ? L(' — tuile épinglée en grand. Entrée pour désépingler.',
+          ' — pinned large tile. Press Enter to unpin.')
       : L(' — Entrée pour épingler en grand.', ' — Press Enter to pin large.')));
   }
 
@@ -220,44 +226,72 @@
     const s = stage(); if (!s) return;
     const list = tiles();
 
-    // Épinglage devenu invalide (participant parti, banni, signal perdu)
-    if (manualPinId && !tileById(manualPinId)) manualPinId = null;
+    // Épinglages devenus invalides (participant parti, partage fini)
+    for (const id of [...pinnedIds]) if (!tileById(id)) pinnedIds.delete(id);
+    if (autoPinId && !tileById(autoPinId)) autoPinId = null;
 
-    // Partage d'écran prioritaire, sans écraser le choix manuel
-    // auquel on revient à la fin du partage.
+    // Partage : épinglé en grand à son arrivée seulement si rien
+    // n'est épinglé, et toujours dé-épinglable. Si Samy épingle la
+    // personne en plus, les deux restent en grand côte à côte.
     const screen = detectScreenTile();
-    if (screen && screen.key !== suppressedScreenKey) {
-      screenAuto = true;
-      pinnedId = screen.id;
-    } else {
-      if (!screen) suppressedScreenKey = null;
-      screenAuto = false;
-      pinnedId = manualPinId;
-      // Disposition mémorisée « grande tuile + bande » : dès qu'il y a
-      // un participant, la première tuile distante prend le grand.
-      if (!pinnedId && layoutMode === 'spotlight' && list.length >= 2) {
-        const firstRemote = list.find(t => tileId(t) !== 'self' && tileId(t) !== '__screen');
-        if (firstRemote) { manualPinId = tileId(firstRemote); pinnedId = manualPinId; }
+    if (screen) {
+      if (screen.key !== seenScreenKey) {
+        seenScreenKey = screen.key;
+        if (!pinnedIds.size) { pinnedIds.add(screen.id); autoPinId = screen.id; }
       }
+    } else {
+      seenScreenKey = null;
+      autoPinId = null;
     }
-    if (pinnedId && !tileById(pinnedId)) pinnedId = null;
-    if (pinnedId && list.length < 2 && pinnedId !== '__screen') pinnedId = null;
+    // Disposition mémorisée « grande tuile + bande » sans partage :
+    // première tuile distante en grand dès qu'un participant rejoint.
+    if (!pinnedIds.size && layoutMode === 'spotlight' && list.length >= 2 && !screen) {
+      const firstRemote = list.find(t => tileId(t) !== 'self' && tileId(t) !== '__screen' &&
+        !t.classList.contains('remote-screen-tile'));
+      if (firstRemote) pinnedIds.add(tileId(firstRemote));
+    }
+    if (list.length < 2) pinnedIds.clear();
 
-    const spotlight = !!pinnedId;
+    const pinCount = pinnedIds.size;
+    const spotlight = pinCount === 1;
+    const multi = pinCount >= 2;
     s.classList.toggle('stage-spotlight', spotlight);
-    s.dataset.tileLayout = spotlight ? 'spotlight' : 'grid';
-    s.dataset.pinnedTile = pinnedId || '';
-    const others = list.filter(t => tileId(t) !== pinnedId);
+    s.classList.toggle('stage-multi-pin', multi);
+    s.classList.toggle('stage-has-screen', !!screen);
+    s.dataset.tileLayout = multi ? 'multi-pin' : spotlight ? 'spotlight' : 'grid';
+    s.dataset.pinnedTile = [...pinnedIds].join(',');
+    const others = list.filter(t => !pinnedIds.has(tileId(t)));
     s.style.setProperty('--strip-count', String(Math.max(1, others.length)));
+    s.style.setProperty('--pin-count', String(Math.max(1, pinCount)));
+    s.classList.toggle('stage-has-strip', multi && others.length > 0);
+    s.classList.toggle('stage-share-grid', !!screen && pinCount === 0);
+    if (multi) {
+      // Templates explicites : repeat(var(--pin-count)) n'est pas
+      // fiable partout. Bureau : épinglées côte à côte, bande en bas.
+      // Mobile : épinglées empilées, bande en bas.
+      const mobile = window.matchMedia && window.matchMedia('(max-width:780px)').matches;
+      if (mobile) {
+        s.style.gridTemplateColumns = 'minmax(0,1fr)';
+        s.style.gridTemplateRows = 'repeat(' + pinCount + ',minmax(0,1fr))' +
+          (others.length ? ' 104px' : '');
+      } else {
+        s.style.gridTemplateColumns = 'repeat(' + pinCount + ',minmax(0,1fr))';
+        s.style.gridTemplateRows = 'minmax(0,1fr)' + (others.length ? ' 124px' : '');
+      }
+    } else if (s.dataset.multiTemplates === '1') {
+      s.style.gridTemplateColumns = '';
+      s.style.gridTemplateRows = '';
+    }
+    s.dataset.multiTemplates = multi ? '1' : '';
 
     for (const t of list) {
       const id = tileId(t);
-      t.classList.toggle('tile-pinned-main', spotlight && id === pinnedId);
-      t.classList.toggle('tile-strip', spotlight && id !== pinnedId);
+      t.classList.toggle('tile-pinned-main', pinnedIds.has(id));
+      t.classList.toggle('tile-strip', pinCount > 0 && !pinnedIds.has(id));
       decorateTile(t);
     }
     const back = ensureReturnButton();
-    if (back) back.classList.toggle('hidden', !spotlight || screenAuto);
+    if (back) back.classList.toggle('hidden', pinCount === 0);
     applySelfSizeClassesOnly();
     refreshMenuLabels();
   }
@@ -275,9 +309,10 @@
     const m = $('menu'); if (!m) return;
     const layoutBtn = m.querySelector('[data-more-key="tile-layout"]');
     if (layoutBtn) {
-      const spotlight = layoutMode === 'spotlight' && (manualPinId || screenAuto);
+      const spotlight = pinnedIds.size > 0;
       layoutBtn.textContent = L('Disposition : ', 'Layout: ') + (spotlight
-        ? L('grande tuile + bande', 'large tile + strip')
+        ? (pinnedIds.size > 1 ? L('tuiles épinglées côte à côte', 'pinned tiles side by side')
+                              : L('grande tuile + bande', 'large tile + strip'))
         : L('grille', 'grid'));
       layoutBtn.setAttribute('aria-pressed', String(!!spotlight));
     }
@@ -331,6 +366,6 @@
   window.__pliTileLayout = {
     sync, pinTile, unpinToGrid, togglePin,
     setSelfTileSize: window.setSelfTileSize,
-    state: () => ({ layoutMode, pinnedId, manualPinId, screenAuto, selfSizeName })
+    state: () => ({ layoutMode, pinnedIds: [...pinnedIds], autoPinId, selfSizeName })
   };
 })();

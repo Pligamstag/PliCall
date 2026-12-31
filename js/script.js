@@ -381,6 +381,11 @@ function startPeer(relayOnly, peerIdRetry = 0) {
       window.__pliResilience.isRecognizedCall(call);
     if (!recognizedReturn && typeof canAcceptPeerCall === 'function' && !canAcceptPeerCall(call.peer)) { try { call.close(); } catch (_) {} return; }
     dbg('Appel entrant');
+    // Second appel dédié au partage d'écran : tuile séparée, la
+    // caméra de la personne reste visible en même temps (share-ui.js).
+    if (call.metadata && call.metadata.pliScreen &&
+        window.__pliShareUi && window.__pliShareUi.handleScreenCall &&
+        window.__pliShareUi.handleScreenCall(call)) return;
     call.answer(localStream);
     currentCall = call;
     attachRemote(call);

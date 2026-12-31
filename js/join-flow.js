@@ -542,13 +542,19 @@
       const avatar = tile.querySelector('.avatar');
       if (avatar && member && member.name) avatar.textContent = member.name[0].toUpperCase();
     }
+    const screenTiles = stage.querySelectorAll(
+      '.remote-screen-tile,.self-screen-tile').length;
     if (tiles.length <= 1) {
       stage.classList.remove('stage-grid');
-      stage.style.gridTemplateColumns = '';
-      stage.style.gridTemplateRows = '';
+      // Épinglage multiple : tile-layout.js possède les templates,
+      // ne pas les effacer sous lui (clignotement toutes les 2 s).
+      if (!stage.classList.contains('stage-multi-pin')) {
+        stage.style.gridTemplateColumns = '';
+        stage.style.gridTemplateRows = '';
+      }
       return;
     }
-    const [cols, rows] = gridShape(tiles.length + 1); // + soi-même
+    const [cols, rows] = gridShape(tiles.length + screenTiles + 1); // + partage + soi-même
     stage.classList.add('stage-grid');
     stage.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0,1fr))';
     stage.style.gridTemplateRows = 'repeat(' + rows + ', minmax(0,1fr))';

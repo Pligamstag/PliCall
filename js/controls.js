@@ -314,10 +314,10 @@
 
   /* ----------------------------------------------------------
      3. MENU ⋯ : toutes les actions, y compris celles masquées
-        sur mobile (Écran / Réaction / Main), économie, diagnostic
+        sur mobile (Partage / Réaction / Main), économie, diagnostic
      ---------------------------------------------------------- */
   const MENU_ITEMS = [
-    ['screen', () => toggleScreen(), 'Partager l’écran', 'Share screen'],
+    ['screen', () => toggleScreen(), 'Partage', 'Share'],
     ['reaction', () => toggleEmoji(), 'Réaction', 'React'],
     ['hand', () => toggleHand(), 'Lever / baisser la main', 'Raise / lower hand'],
     ['flip', () => flipCamera(), 'Changer de caméra (avant / arrière)', 'Switch camera (front / back)'],
@@ -418,7 +418,7 @@
   applyTranslations = function () {
     _applyTranslations();
     const items = [...document.querySelectorAll('#screenMenu button:not(.popup-close):not(#screenStopItem)')];
-    const labels = [tr('screenWithAudio'), tr('screenWithoutAudio'), tr('tabAudio'), tr('useCamera')];
+    const labels = [tr('screenShare')];
     items.forEach((b, i) => { if (labels[i]) b.textContent = labels[i]; });
     const stopItem = $('screenStopItem');
     if (stopItem) stopItem.textContent = L('Arrêter le partage', 'Stop sharing');

@@ -10,8 +10,9 @@
 <link rel="stylesheet" href="css/style.css?v=15">
 <link rel="stylesheet" href="css/layout.css?v=3">
 <link rel="stylesheet" href="css/call-ui.css?v=7">
-<link rel="stylesheet" href="css/interface.css?v=12">
+<link rel="stylesheet" href="css/interface.css?v=13">
 <link rel="stylesheet" href="css/chat-rich.css?v=1">
+<link rel="stylesheet" href="css/share-ui.css?v=1">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -167,7 +168,7 @@
   <div id="bar">
     <div class="control-group"><button id="btnMic" class="ctrl" title="Micro (M)" onclick="toggleMic()"><span class="ico"><svg class="ico-on" aria-hidden="true"><use href="#i-mic"/></svg><svg class="ico-off" aria-hidden="true"><use href="#i-mic-off"/></svg></span><span class="lbl">Micro</span></button><button class="chevron" aria-label="Choisir le micro" aria-haspopup="true" onclick="openDeviceMenu(event,'audioinput')">⌄</button></div>
     <div class="control-group"><button id="btnCam" class="ctrl" title="Caméra (V)" onclick="toggleCam()"><span class="ico"><svg class="ico-on" aria-hidden="true"><use href="#i-cam"/></svg><svg class="ico-off" aria-hidden="true"><use href="#i-cam-off"/></svg></span><span class="lbl">Caméra</span></button><button class="chevron" aria-label="Choisir la caméra" aria-haspopup="true" onclick="openDeviceMenu(event,'videoinput')">⌄</button></div>
-    <button id="btnScreen" class="ctrl" title="Partager l'écran" onclick="toggleScreen(event)"><span class="ico"><svg><use href="#i-screen"/></svg></span><span class="lbl">Écran</span></button>
+    <button id="btnScreen" class="ctrl" title="Partager l'écran" onclick="toggleScreen(event)"><span class="ico"><svg><use href="#i-screen"/></svg></span><span class="lbl">Partage</span></button>
     <button id="btnReaction" class="ctrl" title="Réaction (R)" onclick="toggleEmoji(event)"><span class="ico"><svg><use href="#i-smile"/></svg></span><span class="lbl">Réaction</span></button>
     <button id="btnHand" class="ctrl" title="Lever la main" onclick="toggleHand()"><span class="ico"><svg><use href="#i-hand"/></svg></span><span class="lbl">Main</span></button>
     <button id="chatFloat" class="ctrl" onclick="toggleChat()" aria-label="Chat" title="Chat"><span class="ico"><svg><use href="#i-chat"/></svg></span><span class="ctrl-lbl">Chat</span><i id="unreadBadge" class="unread hidden">0</i></button>
@@ -184,11 +185,10 @@
     <div id="menu" role="menu" aria-label="Options">
       <button onclick="toggleFull()">Plein écran</button><button onclick="openShortcuts()">Raccourcis clavier</button><button onclick="shareAudioOnly()">Partager uniquement l’audio</button><button type="button" data-menu-key="background" onclick="setBackground()">Arrière-plan : aucun / flou</button>
     </div>
-    <div id="screenMenu" class="screen-menu hidden" role="menu" aria-label="Options de partage">
-      <button type="button" onclick="startScreenShare(true)">Écran avec son</button>
-      <button type="button" onclick="startScreenShare(false)">Écran sans son</button>
-      <button type="button" onclick="shareAudioOnly();closeScreenMenu()">Partager uniquement l’audio de l’onglet</button>
-      <button type="button" onclick="if(isScreenSharing)stopScreenShare();if(!isCamOn)toggleCam();closeScreenMenu()">Utiliser la caméra</button>
+    <div id="screenMenu" class="screen-menu hidden" role="menu" aria-label="Partage">
+      <label class="share-audio-pref"><input type="checkbox" id="shareWithAudio" checked> <span>Partager avec le son</span></label>
+      <button type="button" id="shareStartBtn" onclick="startScreenShare(document.getElementById('shareWithAudio').checked)">Partager l’écran</button>
+      <p class="muted share-menu-hint">Ta caméra reste visible en même temps que le partage. Audio seul et vidéo fichier sont dans Plus ⋯.</p>
     </div>
   </div>
 
@@ -238,24 +238,25 @@
 
 <script src="js/peerjs.min.js?v=7"></script>
 <script src="js/zip-core.js?v=2"></script>
-<script src="js/script.js?v=30"></script>
+<script src="js/script.js?v=31"></script>
 <script src="js/extras.js?v=7"></script>
   <script src="js/quality.js?v=12"></script>
-<script src="js/call-ui.js?v=17"></script>
+<script src="js/call-ui.js?v=18"></script>
 <script src="js/fix.js?v=9"></script>
 <script src="js/menu.js?v=1"></script>
-<script src="js/tuto.js?v=4"></script>
-<script src="js/controls.js?v=3"></script>
+<script src="js/tuto.js?v=5"></script>
+<script src="js/controls.js?v=4"></script>
 <script src="js/hardening.js?v=3"></script>
 <script src="js/more-menu.js?v=6"></script>
-<script src="js/join-flow.js?v=3"></script>
+<script src="js/join-flow.js?v=4"></script>
 <script src="js/presence.js?v=4"></script>
-<script src="js/tile-layout.js?v=1"></script>
+<script src="js/tile-layout.js?v=2"></script>
 <script src="js/stability.js?v=3"></script>
 <script src="js/mirror-topbar.js?v=1"></script>
 <script src="js/resilience.js?v=4"></script>
 <script src="js/crash-media.js?v=2"></script>
 <script src="js/chat-rich.js?v=1"></script>
+<script src="js/share-ui.js?v=1"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8607d2a720d14b038279025b2b5a82e5","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>

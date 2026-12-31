@@ -1,0 +1,151 @@
+/* ============================================================
+   Pli Call — partage + interface (31/12/2026, chargé en dernier)
+   Personne + partage ensemble, épinglage multiple côte à côte,
+   mini-fenêtres déplaçables, interface masquable par flèche.
+   ============================================================ */
+
+/* Menu Partage simplifié : son mémorisé + un bouton */
+.screen-menu .share-audio-pref{
+  display:flex;align-items:center;gap:10px;min-height:46px;
+  padding:8px 12px;border-radius:10px;cursor:pointer;font-size:14.5px;color:#edf4ff}
+.screen-menu .share-audio-pref:hover{background:#2b3545}
+.screen-menu .share-audio-pref input{width:20px;height:20px;flex:0 0 auto;accent-color:var(--violet)}
+.screen-menu .share-menu-hint{margin:2px 10px 6px;font-size:12.5px;line-height:1.45}
+.screen-menu #shareStartBtn{font-weight:700}
+.screen-menu #screenStopItem{font-weight:700;color:#ffb3ba}
+.screen-menu .hidden{display:none!important}
+
+/* Tuile partage distante : image entière, jamais recadrée */
+#stage>.remote-screen-tile{background:#000;border-radius:14px}
+#stage>.remote-screen-tile video{object-fit:contain!important;background:#000}
+#stage>.remote-screen-tile .label{left:10px;bottom:10px}
+#stage.stage-spotlight>.remote-screen-tile.tile-pinned-main video,
+#stage.stage-multi-pin>.remote-screen-tile.tile-pinned-main video,
+#stage.stage-spotlight>.self-screen-tile.tile-pinned-main video,
+#stage.stage-multi-pin>.self-screen-tile.tile-pinned-main video{
+  object-fit:contain!important}
+
+/* Sans épinglage mais avec partage (appel à deux) :
+   personne et partage côte à côte, aperçu local en coin. */
+#stage.stage-share-grid:not(.stage-grid){
+  display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+  grid-template-rows:minmax(0,1fr)!important;gap:10px;
+  padding:calc(var(--topbar-h) + 10px + env(safe-area-inset-top)) 12px
+    calc(100px + env(safe-area-inset-bottom))!important}
+#stage.stage-share-grid:not(.stage-grid)>.remote-mesh-tile,
+#stage.stage-share-grid:not(.stage-grid)>.remote-screen-tile,
+#stage.stage-share-grid:not(.stage-grid)>.self-screen-tile{
+  position:relative!important;inset:auto!important;width:100%!important;
+  height:100%!important;max-width:none!important;min-width:0;min-height:0;
+  aspect-ratio:auto!important;border-radius:14px!important;transform:none!important}
+#stage.stage-share-grid:not(.stage-grid)>.remote-mesh-tile .label,
+#stage.stage-share-grid:not(.stage-grid)>.remote-mesh-tile .tile-status{
+  bottom:10px}
+#stage.stage-share-grid:not(.stage-grid)>.remote-mesh-tile .remote-conn{
+  left:10px;bottom:52px}
+@media(max-width:780px){
+  #stage.stage-share-grid:not(.stage-grid){
+    grid-template-columns:minmax(0,1fr)!important;
+    grid-template-rows:minmax(0,1fr) minmax(0,1fr)!important;gap:8px;
+    padding:calc(var(--topbar-h) + 8px + env(safe-area-inset-top)) 8px
+      calc(92px + env(safe-area-inset-bottom))!important}
+}
+@media(max-width:460px){
+  #stage.stage-share-grid:not(.stage-grid){
+    padding-bottom:calc(180px + env(safe-area-inset-bottom))!important}
+}
+
+/* Épinglage multiple : épinglées en grand côte à côte (bureau)
+   ou empilées (mobile), le reste en bande en bas. Les templates
+   exacts sont posés en JS (tile-layout.js). */
+#stage.stage-multi-pin{
+  display:grid!important;gap:10px;
+  padding:calc(var(--topbar-h) + 10px + env(safe-area-inset-top)) 12px
+    calc(100px + env(safe-area-inset-bottom))!important;
+  overflow-x:auto;overflow-y:hidden}
+#stage.stage-multi-pin>.tile-pinned-main{
+  grid-row:1!important;position:relative!important;inset:auto!important;
+  width:100%!important;height:100%!important;max-width:none!important;
+  min-width:0;min-height:0;aspect-ratio:auto!important;
+  border-radius:16px!important;transform:none!important;pointer-events:auto!important;
+  outline:3px solid #4dd6a1;outline-offset:-3px}
+#stage.stage-multi-pin>.tile-strip{
+  grid-row:2!important;position:relative!important;inset:auto!important;
+  width:min(320px,100%)!important;height:100%!important;max-width:none!important;
+  min-width:0;min-height:0;aspect-ratio:auto!important;justify-self:center;
+  border-radius:14px!important;transform:none!important;pointer-events:auto!important}
+#stage.stage-multi-pin>.tile-pinned-main video{object-fit:cover!important}
+#stage.stage-multi-pin>.tile-strip video{object-fit:cover!important}
+#stage.stage-multi-pin>.tile .label{left:10px;bottom:10px}
+#stage.stage-multi-pin>.tile .tile-status{right:10px;bottom:10px;top:auto}
+#stage.stage-multi-pin>.remote-mesh-tile .remote-conn{left:10px;bottom:52px}
+@media(max-width:780px){
+  #stage.stage-multi-pin{gap:8px;
+    padding:calc(var(--topbar-h) + 8px + env(safe-area-inset-top)) 8px
+      calc(92px + env(safe-area-inset-bottom))!important}
+  #stage.stage-multi-pin>.tile-pinned-main{grid-column:1!important;grid-row:auto!important}
+  #stage.stage-multi-pin>.tile-strip{grid-column:1!important;grid-row:auto!important;
+    width:min(220px,60vw)!important}
+}
+@media(max-width:460px){
+  #stage.stage-multi-pin{
+    padding-bottom:calc(180px + env(safe-area-inset-bottom))!important}
+}
+
+/* Bouton mini-fenêtre sur chaque tuile, sous la main levée */
+.tile-pop-btn{position:absolute;right:8px;top:52px;z-index:7;
+  min-width:38px;min-height:38px;padding:6px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.35);background:rgba(8,9,18,.72);
+  color:#fff;font-size:15px;font-weight:650;cursor:pointer;opacity:.55;
+  transition:opacity .15s}
+.tile:hover .tile-pop-btn,.tile:focus-within .tile-pop-btn,
+.tile-pop-btn:focus-visible{opacity:1}
+.tile-pop-btn[aria-pressed="true"]{opacity:1;background:#176d55;border-color:#4dd6a1}
+@media(hover:none){.tile-pop-btn{opacity:.9}}
+.quality-tag{max-width:calc(100% - 150px)}
+
+/* Mini-fenêtre déplaçable : libre, redimensionnable, au-dessus */
+#stage>.tile.tile-floating{
+  position:fixed!important;inset:auto!important;grid-column:auto!important;
+  grid-row:auto!important;aspect-ratio:16/9!important;max-width:calc(100vw - 8px);
+  min-width:180px;min-height:110px;resize:both;overflow:hidden;
+  border-radius:14px!important;box-shadow:0 18px 50px rgba(0,0,0,.65);
+  outline:2px solid rgba(138,182,255,.75);outline-offset:-2px;cursor:grab;
+  transform:none!important;pointer-events:auto!important}
+#stage>.tile.tile-floating.dragging{cursor:grabbing;transition:none}
+#stage>.tile.tile-floating video{object-fit:cover!important}
+#stage>.tile.tile-floating.remote-screen-tile video,
+#stage>.tile.tile-floating.self-screen-tile video{object-fit:contain!important}
+#stage>.tile.tile-floating .label{left:10px;bottom:10px}
+#stage>.tile.tile-floating .tile-status{right:10px;bottom:10px;top:auto}
+
+/* Flèche masquer / afficher l'interface : toujours visible */
+#uiHideArrow{position:fixed;right:0;top:50%;transform:translateY(-50%);
+  z-index:66;width:34px;height:68px;border:1px solid var(--line);
+  border-right:0;border-radius:14px 0 0 14px;
+  background:rgba(17,18,34,.88);color:#fff;font-size:22px;font-weight:700;
+  cursor:pointer;display:none;place-items:center;padding:0}
+#call.active #uiHideArrow{display:grid}
+#uiHideArrow:hover,#uiHideArrow:focus-visible{background:rgba(36,48,77,.96)}
+#topbar,#bar{transition:transform .28s ease,opacity .28s ease}
+#call.ui-hidden #topbar{transform:translateY(-130%);opacity:0;pointer-events:none}
+#call.ui-hidden #bar{transform:translateY(160%);opacity:0;pointer-events:none}
+#call.ui-hidden .tile-layout-return{display:none!important}
+#call.ui-hidden #stage.stage-grid,
+#call.ui-hidden #stage.stage-spotlight,
+#call.ui-hidden #stage.stage-multi-pin,
+#call.ui-hidden #stage.stage-share-grid:not(.stage-grid){
+  padding-top:calc(10px + env(safe-area-inset-top))!important;
+  padding-bottom:calc(10px + env(safe-area-inset-bottom))!important}
+#call.ui-hidden #uiHideArrow{opacity:.75}
+#call.ui-hidden #uiHideArrow:hover,
+#call.ui-hidden #uiHideArrow:focus-visible{opacity:1}
+@media(prefers-reduced-motion:reduce){
+  #topbar,#bar{transition:none}
+}
+
+/* Panneau ouvert : la flèche se décale, jamais sur le chat */
+@media(min-width:781px){
+  #call:has(#chatPanel.open) #uiHideArrow,
+  #call:has(#peoplePanel.open) #uiHideArrow{right:min(384px,calc(100vw - 40px))}
+}
