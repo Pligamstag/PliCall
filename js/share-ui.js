@@ -383,6 +383,9 @@
       btn.setAttribute('aria-label', btn.title);
     }
     if (window.__pliTileLayout) window.__pliTileLayout.sync();
+    // Mini-fenêtre : jamais de miroir, même pour soi ; retour
+    // grille : l'aperçu local retrouve son miroir si activé.
+    if (window.applyMirror) window.applyMirror();
     return on;
   }
   function decorateTiles() {
@@ -456,30 +459,37 @@
     const doc = win.document;
     try { doc.body.replaceChildren(); } catch (_) { doc.body.innerHTML = ''; }
     doc.title = 'Pli Call';
-    doc.body.style.cssText = 'margin:0;background:#0e0f1a;color:#fff;' +
-      'font:600 13px system-ui;display:flex;flex-direction:column;height:100vh';
-    const bar = doc.createElement('div');
-    bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;' +
-      'background:rgba(17,18,34,.98)';
-    const label = doc.createElement('span');
-    label.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    // Petit pop-up épuré (demande Samy 01/01/2027) : juste la
+    // vidéo plein cadre et un seul petit bouton 📌 en coin.
+    // Pas de barre, pas de label, pas de badge dedans ; le nom
+    // reste dans le titre de la fenêtre. Jamais de miroir ici,
+    // même pour « moi » : le miroir ne vaut que pour l'aperçu
+    // local dans la page, sinon textes inversés.
+    doc.body.style.cssText = 'margin:0;background:#000;color:#fff;' +
+      'font:600 13px system-ui;position:relative;height:100vh;overflow:hidden';
+    const video = doc.createElement('video');
+    video.autoplay = true; video.muted = true; video.playsInline = true;
+    video.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;' +
+      'object-fit:contain;background:#000;transform:none';
     const pinBtn = doc.createElement('button');
     pinBtn.type = 'button';
     pinBtn.textContent = '📌';
     pinBtn.title = L('Épingler / désépingler dans l’appel', 'Pin / unpin in the call');
-    pinBtn.style.cssText = 'min-width:38px;min-height:34px;border-radius:999px;' +
-      'border:1px solid #3b3e66;background:#1b1c31;color:#fff;cursor:pointer';
+    pinBtn.setAttribute('aria-label', pinBtn.title);
+    pinBtn.style.cssText = 'position:absolute;top:6px;right:6px;z-index:2;' +
+      'width:34px;height:34px;padding:0;border-radius:999px;opacity:.55;' +
+      'border:1px solid rgba(255,255,255,.35);background:rgba(27,28,49,.8);' +
+      'color:#fff;cursor:pointer';
+    pinBtn.addEventListener('mouseenter', () => { pinBtn.style.opacity = '1'; });
+    pinBtn.addEventListener('mouseleave', () => { pinBtn.style.opacity = '.55'; });
+    pinBtn.addEventListener('focus', () => { pinBtn.style.opacity = '1'; });
+    pinBtn.addEventListener('blur', () => { pinBtn.style.opacity = '.55'; });
     pinBtn.addEventListener('click', () => {
       if (window.toggleTilePin) window.toggleTilePin(target.pinId);
       syncPopups();
     });
-    bar.append(label, pinBtn);
-    const video = doc.createElement('video');
-    video.autoplay = true; video.muted = true; video.playsInline = true;
-    video.style.cssText = 'flex:1;min-height:0;width:100%;object-fit:contain;background:#000';
-    if (target.key === 'self') video.style.transform = 'scaleX(-1)';
-    doc.body.append(bar, video);
-    return { video, label, pinBtn };
+    doc.body.append(video, pinBtn);
+    return { video, pinBtn };
   }
   function openExternalPopups() {
     const targets = popupTargets();
@@ -493,7 +503,7 @@
       const existing = popups.get(t.key);
       if (existing && !existing.win.closed) { existing.win.focus(); opened++; return; }
       const w = Math.min(420, Math.max(280, Math.floor(innerWidth * 0.32)));
-      const h = Math.round(w * 0.62) + 46;
+      const h = Math.round(w * 0.62); // épuré : pas de barre à loger
       const left = Math.max(0, innerWidth - w - 24 - i * 36);
       const top = 24 + i * 36;
       const win = window.open('', 'pliPop_' + t.key,
@@ -535,9 +545,14 @@
         try { rec.video.srcObject = src.srcObject; } catch (_) {}
         Promise.resolve(rec.video.play()).catch(() => {});
       }
+      // Pop-up épuré : aucun label/badge dedans, nom en titre
+      // de fenêtre seulement, et jamais de miroir sur la vidéo.
+      if (rec.video.style.transform) rec.video.style.transform = '';
       const lbl = tile.querySelector('.label');
-      rec.label.textContent = lbl ? lbl.textContent : 'Pli Call';
-      try { rec.win.document.title = 'Pli Call — ' + rec.label.textContent; } catch (_) {}
+      try {
+        rec.win.document.title = 'Pli Call — ' +
+          (lbl ? lbl.textContent : 'Pli Call');
+      } catch (_) {}
       const pinned = tile.classList.contains('tile-pinned-main');
       rec.pinBtn.style.background = pinned ? '#176d55' : '#1b1c31';
       rec.pinBtn.setAttribute('aria-pressed', String(pinned));
@@ -551,7 +566,76 @@
   }
 
   let autoPipOpened = false;
-  function autoPipOn() { return pref.get('pliAutoPip') !== '0'; }
+  let pipVisibleSince = 0;
+  // Désactivé par défaut (01/01/2027) : Samy a signalé une tuile
+  // noire « Lecture en mode Picture-in-picture » bloquée H24.
+  // L'auto-PiP ne s'active que s'il coche explicitement la case
+  // dans le menu Partage ; le choix est mémorisé.
+  function autoPipOn() { return pref.get('pliAutoPip') === '1'; }
+  function pipTileOf(v) {
+    return v && v.closest ? v.closest('#stage > .tile') : null;
+  }
+  function clearPipTile(v) {
+    const tile = pipTileOf(v);
+    if (tile) {
+      tile.classList.remove('tile-pip-active');
+      const btn = tile.querySelector('.tile-pip-close');
+      if (btn) btn.remove();
+    }
+    document.querySelectorAll('#stage > .tile-pip-active').forEach(tile2 => {
+      if (!document.pictureInPictureElement ||
+          !tile2.contains(document.pictureInPictureElement)) {
+        tile2.classList.remove('tile-pip-active');
+        const b = tile2.querySelector('.tile-pip-close');
+        if (b) b.remove();
+      }
+    });
+  }
+  function markPipTile(v) {
+    const tile = pipTileOf(v);
+    if (!tile) return;
+    tile.classList.add('tile-pip-active');
+    if (!tile.querySelector('.tile-pip-close')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tile-pip-close';
+      btn.textContent = L('✕ Fermer le pop-up', '✕ Close popup');
+      btn.setAttribute('aria-label',
+        L('Fermer le pop-up Picture-in-picture et revenir à la vidéo',
+          'Close the Picture-in-picture popup and return to the video'));
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        exitPip();
+      });
+      tile.appendChild(btn);
+    }
+  }
+  function restoreAfterPip(v) {
+    autoPipOpened = false;
+    pipVisibleSince = 0;
+    if (v && v.dataset) delete v.dataset.pliNoMirror;
+    clearPipTile(v);
+    if (v && v.srcObject && v.paused)
+      Promise.resolve(v.play()).catch(() => {});
+    if (window.applyMirror) window.applyMirror();
+  }
+  async function exitPip() {
+    const v = document.pictureInPictureElement;
+    autoPipOpened = false;
+    pipVisibleSince = 0;
+    if (!v) { clearPipTile(null); return true; }
+    try {
+      await document.exitPictureInPicture();
+    } catch (_) {
+      // Le navigateur peut refuser une sortie trop rapprochée de
+      // l'entrée : le watchdog ci-dessous réessaie, et le bouton
+      // « Fermer le pop-up » reste visible sur la tuile.
+      markPipTile(v);
+      return false;
+    }
+    restoreAfterPip(v);
+    return true;
+  }
   function pipCandidate() {
     const pinnedShare = document.querySelector(
       '#stage > .remote-screen-tile.tile-pinned-main video, #stage > #selfScreenTile.tile-pinned-main video');
@@ -568,29 +652,52 @@
   }
   async function enterAutoPip() {
     if (!autoPipOn()) return false;
+    if (!document.hidden) return false;
     const call = $('call');
     if (!call || !call.classList.contains('active')) return false;
     if (!document.pictureInPictureEnabled || document.pictureInPictureElement)
       return false;
     const v = pipCandidate();
     if (!v || !v.requestPictureInPicture) return false;
+    // PiP épuré et jamais inversé : on retire tout miroir avant
+    // l'ouverture (le texte navigateur du PiP vit dans l'élément
+    // vidéo, il ressortait à l'envers sur l'aperçu local).
+    if (v.dataset) v.dataset.pliNoMirror = '1';
+    if (v.style.transform) v.style.transform = '';
     try {
       await v.requestPictureInPicture();
       autoPipOpened = true;
+      markPipTile(v);
+      // Course corrigée (bug H24) : si Samy est déjà revenu sur
+      // l'onglet pendant l'ouverture, l'événement de retour est
+      // passé avant que le PiP existe. On le referme tout de
+      // suite au lieu de laisser la tuile noire dans la page.
+      if (!document.hidden) await exitPip();
       return true;
     } catch (_) {
-      // Refus fréquent sans geste récent : on ne casse rien, les
-      // pop-ups manuelles et mini-fenêtres restent disponibles.
+      restoreAfterPip(v);
       return false;
     }
   }
-  document.addEventListener('leavepictureinpicture', () => { autoPipOpened = false; }, true);
+  document.addEventListener('enterpictureinpicture', (e) => {
+    // PiP manuel (clic droit navigateur) compris : la tuile
+    // affiche un bouton de fermeture visible, jamais un écran
+    // noir sans sortie.
+    markPipTile(e.target);
+    if (!document.hidden && autoPipOpened) exitPip();
+  }, true);
+  document.addEventListener('leavepictureinpicture', (e) => {
+    restoreAfterPip(e.target);
+  }, true);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) enterAutoPip();
-    else if (autoPipOpened && document.pictureInPictureElement) {
-      autoPipOpened = false;
-      document.exitPictureInPicture().catch(() => {});
-    }
+    else if (document.pictureInPictureElement) exitPip();
+  });
+  window.addEventListener('focus', () => {
+    if (!document.hidden && document.pictureInPictureElement) exitPip();
+  });
+  window.addEventListener('pageshow', () => {
+    if (!document.hidden && document.pictureInPictureElement) exitPip();
   });
   try {
     if (navigator.mediaSession && navigator.mediaSession.setActionHandler) {
@@ -599,6 +706,17 @@
       });
     }
   } catch (_) {}
+  // Watchdog : onglet visible + PiP encore ouvert depuis plus
+  // d'1,5 s = état bloqué, on referme. Couvre les sorties
+  // refusées, les retours d'onglet sans événement et les PiP
+  // ouverts par le navigateur.
+  function pipWatchdog() {
+    const v = document.pictureInPictureElement;
+    if (!v || document.hidden) { pipVisibleSince = 0; return; }
+    markPipTile(v);
+    if (!pipVisibleSince) pipVisibleSince = Date.now();
+    if (autoPipOpened || Date.now() - pipVisibleSince > 1500) exitPip();
+  }
 
   /* ----------------------------------------------------------
      6. ENTRÉES DANS LE MENU PARTAGE + NETTOYAGE
@@ -623,6 +741,7 @@
     autoBox.checked = autoPipOn();
     autoBox.addEventListener('change', () => {
       pref.set('pliAutoPip', autoBox.checked ? '1' : '0');
+      if (!autoBox.checked) exitPip();
       say(autoBox.checked
         ? L('Pop-up auto en changeant d’onglet : activé (selon le navigateur).',
             'Auto popup on tab switch: on (browser permitting).')
@@ -633,7 +752,19 @@
     autoTxt.textContent = L('Pop-up auto en changeant d’onglet',
                             'Auto popup on tab switch');
     autoLabel.append(autoBox, autoTxt);
-    menu.append(popBtn, autoLabel);
+    const pipOffBtn = document.createElement('button');
+    pipOffBtn.type = 'button';
+    pipOffBtn.id = 'sharePipOffBtn';
+    pipOffBtn.textContent = L('Désactiver et fermer le pop-up auto',
+                              'Disable and close the auto popup');
+    pipOffBtn.addEventListener('click', () => {
+      pref.set('pliAutoPip', '0');
+      autoBox.checked = false;
+      exitPip();
+      say(L('Pop-up auto désactivé et fermé.',
+            'Auto popup disabled and closed.'));
+    });
+    menu.append(popBtn, autoLabel, pipOffBtn);
   }
 
   if (typeof hangup === 'function') {
@@ -674,6 +805,7 @@
     syncShareMenu();
     decorateTiles();
     syncPopups();
+    pipWatchdog();
     // Participant parti sans fermer son appel partage : tuile retirée.
     for (const [pid, rec] of [...screenCallsIn]) {
       const isHostPeer = typeof roomCode !== 'undefined' && pid === 'pli-' + roomCode;
@@ -696,7 +828,7 @@
 
   window.__pliShareUi = {
     sendScreenTo, sendScreenToAll, closeScreenCalls, handleScreenCall,
-    openExternalPopups, toggleFloating, setUiHidden, enterAutoPip, hasFallback,
+    openExternalPopups, toggleFloating, setUiHidden, enterAutoPip, exitPip, autoPipOn, hasFallback,
     state: () => ({
       uiHidden,
       screenOut: [...screenCallsOut.keys()],

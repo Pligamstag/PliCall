@@ -118,6 +118,14 @@
 #stage>.tile.tile-floating.self-screen-tile video{object-fit:contain!important}
 #stage>.tile.tile-floating .label{left:10px;bottom:10px}
 #stage>.tile.tile-floating .tile-status{right:10px;bottom:10px;top:auto}
+/* Petit pop-up / mini-fenêtre épuré (01/01/2027) : juste la
+   vidéo, le nom et le bouton ⧉. Pas de badge qualité, pas de
+   connexion, pas d'outils dedans. */
+#stage>.tile.tile-floating .quality-tag,
+#stage>.tile.tile-floating .remote-conn,
+#stage>.tile.tile-floating .tile-resize,
+#stage>.tile.tile-floating .selfTools,
+#stage>.tile.tile-floating .tile-reaction{display:none!important}
 
 /* Flèche masquer / afficher l'interface : toujours visible */
 #uiHideArrow{position:fixed;right:0;top:50%;transform:translateY(-50%);
@@ -149,3 +157,14 @@
   #call:has(#chatPanel.open) #uiHideArrow,
   #call:has(#peoplePanel.open) #uiHideArrow{right:min(384px,calc(100vw - 40px))}
 }
+
+/* PiP actif : jamais une tuile noire sans sortie (01/01/2027).
+   Le navigateur remplace la vidéo par son texte placeholder ;
+   on affiche un bouton de fermeture visible par-dessus. */
+#stage>.tile.tile-pip-active{background:#14172e}
+.tile-pip-close{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);
+  z-index:9;min-height:44px;padding:10px 18px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.45);background:rgba(23,109,85,.95);
+  color:#fff;font-size:15px;font-weight:700;cursor:pointer;
+  box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.tile-pip-close:hover,.tile-pip-close:focus-visible{background:#1c8568}
